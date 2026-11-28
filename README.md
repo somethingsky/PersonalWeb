@@ -2,7 +2,7 @@
 
 一个自动更新的个人科技门户，聚合 GitHub AI 项目、AI 资讯和主要市场指数，并通过 AI 生成摘要。支持 Docker Compose 部署。
 
-GitHub 栏目按过去 7 天新建的 AI 相关仓库的累计星标排序，并非官方 Trending 或周增星榜。行情可能延迟或不可用，仅供参考。AI 接口的密钥通过本地配置提供，不应提交到仓库。
+GitHub 栏目读取官方 Trending 周榜，优先展示可能与 AI 有关的项目，并标注原榜排名；项目分析基于 README，资讯分析基于可读取的来源正文。每轮限制分析数量，结果逐步生成；来源、配额或模型不可用时显示状态。行情使用日线收盘数据，可能延迟或不可用，仅供参考。AI 接口的密钥通过本地配置提供，不应提交到仓库。
 
 本地运行需要 Python 3.10 或更高版本：配置 `config.json`（格式见 `config.example.json`），然后执行 `python app/main.py`，访问 `http://localhost:8080`。测试命令为 `python -m unittest discover -s tests`。
 

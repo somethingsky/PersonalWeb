@@ -11,6 +11,33 @@ from app import main
 
 
 class AppTests(unittest.TestCase):
+    def test_official_weekly_trending_and_ai_priority(self):
+        page='''<article class="Box-row"><h2><a href="/org/regular">regular</a></h2><p>A compiler</p><span class="float-sm-right">1,234 stars this week</span></article><article class="Box-row"><h2><a href="/org/agent">agent</a></h2><p>AI agent</p><span class="float-sm-right">200 stars this week</span></article>'''
+        with patch.object(main,'fetch',return_value=page.encode()): items=main.repositories()
+        self.assertEqual(items[0]['title'],'org/agent')
+        self.assertEqual(items[0]['rank'],2)
+        self.assertEqual(items[1]['meta'],'1,234 stars this week')
+
+    def test_index_history_checks_identity_and_daily_closes(self):
+        response={'data':{'name':'沪深300','klines':['2026-11-26,4000.00','2026-11-27,4063.06']}}
+        with patch.object(main,'fetch',return_value=json.dumps(response).encode()):
+            points=main.eastmoney_history('沪深300')
+        self.assertEqual([p['value'] for p in points],[4000.0,4063.06])
+        self.assertEqual(points[-1]['date'],'2026-11-27')
+        response['data']['name']='错误指数'
+        with patch.object(main,'fetch',return_value=json.dumps(response).encode()), self.assertRaises(ValueError):
+            main.eastmoney_history('沪深300')
+
+    def test_article_host_allowlist(self):
+        self.assertEqual(main.article_text({'url':'https://127.0.0.1/private'}),'')
+        self.assertEqual(main.article_text({'url':'https://huggingface.co@127.0.0.1/private'}),'')
+
+    def test_article_parser_extracts_body_not_navigation(self):
+        parser=main.ArticleParser()
+        parser.feed('<nav><p>This navigation text is longer than thirty characters and must not be used.</p></nav><article><p>This is the article paragraph and it contains enough useful words for analysis.</p><script>ignore()</script></article>')
+        self.assertEqual(len(parser.blocks),1)
+        self.assertIn('article paragraph',parser.blocks[0])
+
     def test_router_skips_rate_limited_model(self):
         calls = []
         def fake_fetch(url, headers=None, payload=None):
