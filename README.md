@@ -6,4 +6,4 @@ GitHub 栏目按过去 7 天新建的 AI 相关仓库的累计星标排序，并
 
 本地运行需要 Python 3.10 或更高版本：配置 `config.json`（格式见 `config.example.json`），然后执行 `python app/main.py`，访问 `http://localhost:8080`。测试命令为 `python -m unittest discover -s tests`。
 
-网页实验室的演示内容单独维护，不包含在此仓库中。若需在构建的镜像中启用 `/demo/`，请先将演示页的 `index.html` 和 `assets/` 放入 `demo/`，再构建镜像。
+网页实验室通过 Git 子模块引用独立维护的 `confession-web` 项目。克隆时使用 `git clone --recurse-submodules <仓库地址>`；已克隆的仓库运行 `git submodule update --init --recursive`。子模块固定在经过验证的版本；需要更新时，在主仓库运行 `git submodule update --remote demo`，检查更新并提交新的子模块指针，再重新构建镜像。

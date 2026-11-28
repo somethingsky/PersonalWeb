@@ -4,5 +4,3 @@ data/
 __pycache__/
 *.pyc
 DEPLOYMENT.md
-demo/*
-!demo/README.md

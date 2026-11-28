@@ -1,0 +1,4 @@
+[submodule "demo"]
+	path = demo
+	url = https://github.com/somethingsky/confession-web.git
+	branch = master
