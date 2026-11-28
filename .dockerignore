@@ -1,0 +1,7 @@
+.git
+config.json
+.env
+data
+__pycache__
+new
+picture

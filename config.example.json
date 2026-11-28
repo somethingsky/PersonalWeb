@@ -1,0 +1,6 @@
+{
+  "provider_name": {
+    "url": "https://example.com/v1",
+    "api_key": "replace-me"
+  }
+}

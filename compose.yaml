@@ -1,0 +1,19 @@
+services:
+  personalweb:
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      BIND_HOST: 127.0.0.1
+      PORT: ${PORT:-8080}
+      UPDATE_HOURS: ${UPDATE_HOURS:-6}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    volumes:
+      - personalweb-data:/data
+      - ${AI_CONFIG_FILE:-./config.json}:/run/secrets/ai-config.json:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  personalweb-data:
