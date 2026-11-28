@@ -76,6 +76,8 @@ class AppTests(unittest.TestCase):
             (root / 'demo' / 'assets').mkdir(parents=True)
             (root / 'demo' / 'index.html').write_text('demo', encoding='utf-8')
             (root / 'demo' / 'assets' / 'audio.mp3').write_bytes(b'0123456789')
+            (root / 'public' / 'vendor').mkdir(parents=True)
+            (root / 'public' / 'vendor' / 'markdown-it.min.js').write_text('test-parser', encoding='utf-8')
             (root / 'private.txt').write_text('private', encoding='utf-8')
             state = {'model_catalog': [{'models': ['hidden-model']}], 'sections': {'repos': {'summary': {'text': 'summary', 'model': 'hidden-model', 'provider': 'hidden-provider'}}}}
             with patch.object(main, 'ROOT', root), patch.object(main, 'load_state', return_value=state):
@@ -85,6 +87,9 @@ class AppTests(unittest.TestCase):
                 base = 'http://127.0.0.1:' + str(server.server_port)
                 try:
                     self.assertEqual(urllib.request.urlopen(base + '/demo/').read(), b'demo')
+                    with urllib.request.urlopen(base + '/vendor/markdown-it.min.js') as response:
+                        self.assertEqual(response.read(), b'test-parser')
+                        self.assertIn('javascript', response.headers['Content-Type'])
                     request = urllib.request.Request(base + '/demo/assets/audio.mp3', headers={'Range': 'bytes=2-5'})
                     with urllib.request.urlopen(request) as response:
                         self.assertEqual(response.status, 206)

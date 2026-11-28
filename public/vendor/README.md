@@ -1,0 +1,1 @@
+Browser bundles: markdown-it 15.0.3 (MIT) and DOMPurify 3.5.0 (distributed here under Apache-2.0). The adjacent license files are from the published npm packages. Update both the bundles and their licenses together.

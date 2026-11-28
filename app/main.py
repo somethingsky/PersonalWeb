@@ -381,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
                 return
-        elif path in ('/', '/index.html', '/app.js', '/style.css'):
+        elif path in ('/', '/index.html', '/app.js', '/style.css', '/vendor/markdown-it.min.js', '/vendor/purify.min.js'):
             filename = 'index.html' if path == '/' else path[1:]
             body = (ROOT / 'public' / filename).read_bytes()
             content_type = {'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css'}[filename.rsplit('.', 1)[1]] + '; charset=utf-8'
