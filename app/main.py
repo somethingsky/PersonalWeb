@@ -2,6 +2,7 @@ import datetime as dt
 import html
 import json
 import logging
+import mimetypes
 import os
 import re
 import threading
@@ -193,8 +194,65 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
         if path == '/api/data':
-            body = json.dumps(load_state(), ensure_ascii=False).encode()
+            state = load_state()
+            state.pop('model_catalog', None)
+            for section in state.get('sections', {}).values():
+                if isinstance(section.get('summary'), dict):
+                    section['summary'] = {'text': section['summary'].get('text', '')}
+            body = json.dumps(state, ensure_ascii=False).encode()
             content_type = 'application/json; charset=utf-8'
+        elif path == '/demo':
+            self.send_response(308)
+            self.send_header('Location', '/demo/')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        elif path.startswith('/demo/') or path.startswith('/assets/'):
+            # Keep old /assets/ links working without exposing files outside the demo.
+            relative = urllib.parse.unquote(path[6:] if path.startswith('/demo/') else path[1:])
+            if not relative:
+                relative = 'index.html'
+            root = (ROOT / 'demo').resolve()
+            target = (root / relative).resolve()
+            if not target.is_relative_to(root) or not target.is_file():
+                self.send_error(404)
+                return
+            try:
+                body = target.read_bytes()
+            except OSError:
+                self.send_error(404)
+                return
+            content_type = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+            range_header = self.headers.get('Range')
+            if range_header:
+                match = re.fullmatch(r'bytes=(\d*)-(\d*)', range_header.strip())
+                if not match or not any(match.groups()):
+                    self.send_error(416)
+                    return
+                start_text, end_text = match.groups()
+                if start_text:
+                    start = int(start_text)
+                    end = min(int(end_text), len(body) - 1) if end_text else len(body) - 1
+                else:
+                    start = max(0, len(body) - int(end_text))
+                    end = len(body) - 1
+                if start >= len(body) or start > end:
+                    self.send_response(416)
+                    self.send_header('Content-Range', f'bytes */{len(body)}')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                size = len(body)
+                body = body[start:end + 1]
+                self.send_response(206)
+                self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+                self.send_header('Accept-Ranges', 'bytes')
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.end_headers()
+                self.wfile.write(body)
+                return
         elif path in ('/', '/index.html', '/app.js', '/style.css'):
             filename = 'index.html' if path == '/' else path[1:]
             body = (ROOT / 'public' / filename).read_bytes()
