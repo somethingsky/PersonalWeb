@@ -10,7 +10,7 @@ const characters = [
   ['Qwen', 'qwen', '#b782ef'],
 ];
 
-function makePhoto([name, id, accent], geometry) {
+function makePhoto([name, id, accent], geometry, edge, auraTexture) {
   const canvas = document.createElement('canvas');
   canvas.width = 448;
   canvas.height = 592;
@@ -56,18 +56,43 @@ function makePhoto([name, id, accent], geometry) {
   image.onerror = () => paint(null, '暂时无法读取立绘');
   image.src = upstream + id + '/portrait.webp';
   const frame = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({map:texture, side:THREE.DoubleSide}));
-  return {name, frame, focus:0};
+  const backing = new THREE.Mesh(edge, new THREE.MeshStandardMaterial({color:0xd4aa76,roughness:.46,metalness:.26}));
+  backing.position.z = -.036;
+  const aura = new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({
+    map:auraTexture,color:0xffc970,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,
+  }));
+  aura.position.z = -.09;
+  aura.scale.set(1.88,1.63,1);
+  frame.add(backing,aura);
+  return {
+    name, frame, aura, hover:0, focused:false, progress:1,
+    from:new THREE.Vector3(), fromRotation:new THREE.Quaternion(), fromScale:0,
+  };
 }
 
 export function createPhotos(scene) {
   const geometry = new THREE.PlaneGeometry(1.44, 1.90);
-  const frames = characters.map(character => makePhoto(character, geometry));
+  const edge = new THREE.BoxGeometry(1.44,1.90,.054);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const glow = ctx.createRadialGradient(64,64,7,64,64,64);
+  glow.addColorStop(0,'#fff');
+  glow.addColorStop(.48,'#ffffffb0');
+  glow.addColorStop(1,'#ffffff00');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0,0,128,128);
+  const auraTexture = new THREE.CanvasTexture(canvas);
+  const frames = characters.map(character => makePhoto(character, geometry, edge, auraTexture));
   const meshes = frames.map(photo => photo.frame);
   scene.add(...meshes);
   const ray = new THREE.Raycaster();
   const near = new THREE.Vector3();
+  const orbit = new THREE.Vector3(), first = new THREE.Vector3(), second = new THREE.Vector3();
+  const right = new THREE.Vector3(), up = new THREE.Vector3(), forward = new THREE.Vector3();
   const roll = new THREE.Quaternion();
-  const zAxis = new THREE.Vector3(0, 0, 1);
+  const rotation = new THREE.Quaternion();
+  const tilt = new THREE.Euler();
   return {
     count:frames.length,
     name:index=>frames[index].name,
@@ -76,29 +101,58 @@ export function createPhotos(scene) {
       const hit = ray.intersectObjects(meshes)[0];
       return hit ? meshes.indexOf(hit.object) : -1;
     },
-    draw(camera, time, yaw, expanded, selected, delta, reduced) {
+    draw(camera, time, yaw, expanded, selected, hovering, delta, reduced) {
       const narrow = camera.aspect < .85;
       const maxRadius = 15 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
       const xRadius = Math.min(narrow ? 2.4 : 3.25, maxRadius * .62);
       const spread = Math.min(narrow ? 1.04 : 2.45, maxRadius * .22);
       near.set(0, 0, -5.35).applyMatrix4(camera.matrixWorld);
+      right.set(1,0,0).applyQuaternion(camera.quaternion);
+      up.set(0,1,0).applyQuaternion(camera.quaternion);
+      forward.set(0,0,-1).applyQuaternion(camera.quaternion);
       const largeScale = Math.min(
         2 * 5.35 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * .66 / 1.9,
         2 * 5.35 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * .68 / 1.44,
       );
       for (const [index, photo] of frames.entries()) {
         const {frame} = photo;
-        const target = index === selected ? 1 : 0;
-        photo.focus = reduced ? target : THREE.MathUtils.damp(photo.focus, target, target ? 3.0 : 5.2, delta);
+        const focused = index === selected;
+        if (focused !== photo.focused) {
+          photo.focused = focused;
+          photo.from.copy(frame.position);
+          photo.fromRotation.copy(frame.quaternion);
+          photo.fromScale = frame.scale.x;
+          photo.progress = 0;
+        }
+        const highlight = index === hovering && selected < 0 ? 1 : 0;
+        photo.hover = reduced ? highlight : THREE.MathUtils.damp(photo.hover,highlight,8,delta);
         const angle = index / frames.length * Math.PI * 2 + yaw * .78 + time * .18 + expanded * .55;
         const band = Math.floor(index / 2);
         const orbitX = Math.cos(angle) * (xRadius + expanded * spread);
         const orbitY = (narrow ? 2.2 : 1.95) + band * 1.76 + Math.sin(time * .8 + index * 2) * .22;
         const orbitZ = Math.sin(angle) * (1.55 + expanded * 1.3);
-        frame.position.set(orbitX, orbitY, orbitZ).lerp(near, photo.focus);
-        roll.setFromAxisAngle(zAxis, Math.cos(angle+index) * .19 * (1 - photo.focus));
-        frame.quaternion.copy(camera.quaternion).multiply(roll);
-        frame.scale.setScalar(THREE.MathUtils.lerp(.65 + expanded * .13, largeScale, photo.focus));
+        orbit.set(orbitX,orbitY,orbitZ);
+        tilt.set(Math.sin(angle)*.09,Math.sin(angle+.45)*.27,Math.cos(angle+index)*.16);
+        roll.setFromEuler(tilt);
+        rotation.copy(camera.quaternion);
+        if (!focused) rotation.multiply(roll);
+        const destination = focused ? near : orbit;
+        const scale = focused ? largeScale : .65 + expanded*.13 + photo.hover*.14;
+        photo.progress = reduced ? 1 : Math.min(1,photo.progress+delta/(focused?1.13:.85));
+        const t = THREE.MathUtils.smootherstep(photo.progress,0,1);
+        const rest = 1-t;
+        if (t < 1) {
+          const side = orbitX < 0 ? -1 : 1;
+          first.copy(photo.from).lerp(destination,.29).addScaledVector(right,side*.95).addScaledVector(up,1.18);
+          second.copy(photo.from).lerp(destination,.70).addScaledVector(right,-side*.85)
+            .addScaledVector(up,.42).addScaledVector(forward,focused ? -.80 : 1.16);
+          frame.position.copy(photo.from).multiplyScalar(rest**3)
+            .addScaledVector(first,3*rest*rest*t).addScaledVector(second,3*rest*t*t).addScaledVector(destination,t**3);
+        } else frame.position.copy(destination);
+        frame.quaternion.copy(photo.fromRotation).slerp(rotation,t);
+        frame.scale.setScalar(THREE.MathUtils.lerp(photo.fromScale,scale,t));
+        photo.aura.material.opacity = photo.hover*.66+(focused?t*.46:rest*.3);
+        frame.updateMatrixWorld();
       }
     },
   };

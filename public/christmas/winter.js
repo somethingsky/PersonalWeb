@@ -87,7 +87,7 @@ function toggleTree() {
   expanded = !expanded;
   selected = -1;
   renderState();
-  if (expanded) arrivalTimer = setTimeout(() => focusPhoto(nextPhoto), 1080);
+  if (expanded) arrivalTimer = setTimeout(() => focusPhoto(nextPhoto), 1260);
 }
 
 function clickScene(index) {
