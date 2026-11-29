@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="在蓝色极光和雪山下，散开一棵粒子圣诞树，拾起漂浮的冬夜相片。">
+  <title>极光圣诞树 · SIGNAL 网页实验室</title>
+  <link rel="stylesheet" href="./winter.css">
+  <script type="module" src="./winter.js"></script>
+</head>
+<body>
+  <main class="winter">
+    <canvas class="landscape" aria-hidden="true"></canvas>
+    <div id="stage" aria-label="互动圣诞树"></div>
+    <div id="floating" class="floating" hidden></div>
+    <header class="intro">
+      <a class="back" href="/#lab">← 网页实验室</a>
+      <h1>Merry<br>Christmas<span>✦</span></h1>
+      <p>极光圣诞树</p>
+    </header>
+    <footer class="controls">
+      <p id="hint" aria-live="polite">轻点散开粒子 · 拖动旋转 · 滚轮或双指缩放</p>
+      <div class="actions">
+        <button id="morph" type="button" aria-pressed="false">散开圣诞树</button>
+        <button id="album" type="button">冬夜相册</button>
+        <label class="upload" for="upload">添加相片</label>
+        <input type="file" id="upload" accept="image/jpeg,image/png,image/webp,image/avif" multiple>
+      </div>
+    </footer>
+    <noscript><p class="error">请启用 JavaScript 体验互动场景。</p></noscript>
+  </main>
+  <dialog id="viewer" aria-labelledby="caption">
+    <div class="viewer-head">
+      <span id="counter"></span>
+      <form method="dialog"><button type="submit" aria-label="关闭相册">×</button></form>
+    </div>
+    <img id="portrait" alt="">
+    <div class="viewer-foot">
+      <button type="button" id="previous" aria-label="上一张">‹</button>
+      <h2 id="caption"></h2>
+      <button type="button" id="next" aria-label="下一张">›</button>
+    </div>
+  </dialog>
+</body>
+</html>

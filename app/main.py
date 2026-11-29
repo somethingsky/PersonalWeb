@@ -329,9 +329,9 @@ class Handler(BaseHTTPRequestHandler):
                     section['summary'] = {'text': section['summary'].get('text', '')}
             body = json.dumps(state, ensure_ascii=False).encode()
             content_type = 'application/json; charset=utf-8'
-        elif path == '/demo':
+        elif path in ('/demo', '/christmas'):
             self.send_response(308)
-            self.send_header('Location', '/demo/')
+            self.send_header('Location', path + '/')
             self.send_header('Content-Length', '0')
             self.end_headers()
             return
@@ -381,6 +381,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
                 return
+        elif path.startswith('/christmas/'):
+            directory = (ROOT / 'public' / 'christmas').resolve()
+            relative = urllib.parse.unquote(path[len('/christmas/'):]) or 'index.html'
+            target = (directory / relative).resolve()
+            if not target.is_relative_to(directory) or not target.is_file():
+                self.send_error(404)
+                return
+            body = target.read_bytes()
+            content_type = {
+                '.html': 'text/html; charset=utf-8',
+                '.js': 'text/javascript; charset=utf-8',
+                '.css': 'text/css; charset=utf-8',
+                '.webp': 'image/webp',
+                '.txt': 'text/plain; charset=utf-8',
+            }.get(target.suffix, 'application/octet-stream')
         elif path in ('/', '/index.html', '/app.js', '/style.css', '/vendor/markdown-it.min.js', '/vendor/purify.min.js'):
             filename = 'index.html' if path == '/' else path[1:]
             body = (ROOT / 'public' / filename).read_bytes()
