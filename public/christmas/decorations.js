@@ -1,0 +1,130 @@
+import * as THREE from './vendor/three.module.min.js';
+
+const tau = Math.PI * 2;
+const goldenAngle = 2.39996323;
+
+function makeGarland(tree, radiusAt, baseY, treeHeight, compact) {
+  const points = [];
+  for (let index = 0; index <= 440; index++) {
+    const height = index / 440;
+    const angle = height * tau * 6.5;
+    const radius = radiusAt(height) + .19;
+    points.push(new THREE.Vector3(Math.cos(angle) * radius, baseY + treeHeight * height, Math.sin(angle) * radius));
+  }
+  const curve = new THREE.CatmullRomCurve3(points);
+  const core = new THREE.Mesh(new THREE.TubeGeometry(curve, compact ? 335 : 550, .014, 4),
+    new THREE.MeshBasicMaterial({color:0xf1faff}));
+  const glow = new THREE.Mesh(new THREE.TubeGeometry(curve, compact ? 335 : 550, .052, 5),
+    new THREE.MeshBasicMaterial({color:0x94dbff, transparent:true, opacity:.25, depthWrite:false, blending:THREE.AdditiveBlending}));
+  const garland = new THREE.Group();
+  garland.add(core, glow);
+  tree.add(garland);
+  return garland;
+}
+
+function makeGround(tree, texture) {
+  const light = new THREE.Mesh(new THREE.PlaneGeometry(13.8, 13.8), new THREE.MeshBasicMaterial({
+    map:texture, color:0xffb559, transparent:true, opacity:.80, depthWrite:false, blending:THREE.AdditiveBlending,
+  }));
+  light.rotation.x = -Math.PI / 2;
+  light.position.y = .012;
+  tree.add(light);
+  for (const [radius, width, opacity] of [[2.94,.023,.60],[3.20,.018,.36],[3.65,.025,.46],[3.89,.009,.26]]) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(radius, radius + width, 112), new THREE.MeshBasicMaterial({
+      color:0xffce81, side:THREE.DoubleSide, opacity, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+    }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = .018;
+    tree.add(ring);
+  }
+  return light;
+}
+
+function makeGifts(tree, count) {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const wrapColors = [0xb52d48,0x267fab,0x7651a5,0x17806c,0xb66c20];
+  const body = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({roughness:.36, metalness:.12}), count);
+  const ribbons = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({color:0xffd48c, metalness:.43, roughness:.29}), count * 2);
+  const reflections = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({
+    transparent:true, opacity:.22, depthWrite:false, blending:THREE.AdditiveBlending,
+  }), count);
+  for (const mesh of [body, ribbons, reflections]) {
+    mesh.frustumCulled = false;
+    tree.add(mesh);
+  }
+  for (let index = 0; index < count; index++) {
+    const color = new THREE.Color(wrapColors[index % wrapColors.length]);
+    body.setColorAt(index, color);
+    reflections.setColorAt(index, color);
+  }
+  return {body, ribbons, reflections, count};
+}
+
+export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, glowTexture) {
+  const garland = makeGarland(tree, radiusAt, baseY, treeHeight, compact);
+  const ground = makeGround(tree, glowTexture);
+  const gifts = makeGifts(tree, compact ? 18 : 29);
+  const ballCount = compact ? 31 : 53;
+  const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8),
+    new THREE.MeshPhysicalMaterial({metalness:.37, roughness:.22, clearcoat:.85, emissive:0x301220, emissiveIntensity:.45}), ballCount);
+  balls.frustumCulled = false;
+  tree.add(balls);
+  for (let index = 0; index < ballCount; index++) {
+    balls.setColorAt(index, new THREE.Color([0xea2d42,0xffbc4a,0x369fee][index % 3]));
+  }
+
+  const transform = new THREE.Object3D();
+  const ribbonTransform = new THREE.Matrix4();
+  const ribbonScaleA = new THREE.Vector3(.17, 1.025, 1.025);
+  const ribbonScaleB = new THREE.Vector3(1.025, 1.025, .17);
+  function drawGifts(time, amount) {
+    for (let index = 0; index < gifts.count; index++) {
+      const phase = index * goldenAngle;
+      const angle = phase + time * (.16 + index % 4 * .033) * amount;
+      const size = .24 + (index % 7) * .068;
+      const height = size * (.72 + index % 3 * .15);
+      const homeRadius = 1.42 + (index % 6) * .39;
+      const orbitRadius = (compact ? 3.0 : 4.1) + (index % 5) * .47;
+      const radius = THREE.MathUtils.lerp(homeRadius, orbitRadius, amount);
+      const lift = (.66 + (index * 11 % 19) * .36 + Math.sin(time * .85 + phase) * .36) * amount;
+      transform.position.set(Math.cos(angle) * radius, height * .5 + .025 + lift, Math.sin(angle) * radius);
+      transform.rotation.set(amount * (phase + time * .52), phase + amount * time * .61, amount * (index + time * .32));
+      transform.scale.set(size * 1.13, height, size * .92);
+      transform.updateMatrix();
+      gifts.body.setMatrixAt(index, transform.matrix);
+      gifts.ribbons.setMatrixAt(index * 2, ribbonTransform.copy(transform.matrix).scale(ribbonScaleA));
+      gifts.ribbons.setMatrixAt(index * 2 + 1, ribbonTransform.copy(transform.matrix).scale(ribbonScaleB));
+      transform.position.y = -.06 - height * .34;
+      transform.scale.y = height * .46 * (1 - amount) + .001;
+      transform.rotation.x = 0;
+      transform.rotation.z = 0;
+      transform.updateMatrix();
+      gifts.reflections.setMatrixAt(index, transform.matrix);
+    }
+    gifts.body.instanceMatrix.needsUpdate = true;
+    gifts.ribbons.instanceMatrix.needsUpdate = true;
+    gifts.reflections.instanceMatrix.needsUpdate = true;
+    gifts.reflections.material.opacity = .24 * (1 - amount);
+  }
+
+  return {
+    draw(time, amount) {
+      garland.rotation.y = amount * .42;
+      garland.scale.x = garland.scale.z = 1 + amount * .12;
+      ground.material.opacity = .8 - amount * .22;
+      drawGifts(time, amount);
+      for (let index = 0; index < ballCount; index++) {
+        const height = .05 + (index * 23 % ballCount) / ballCount * .88;
+        const angle = index * goldenAngle - time * .18 * amount;
+        const radius = radiusAt(height) + .12 + amount * (.75 + index % 6 * .32);
+        const lift = amount * (.45 * Math.sin(time * .9 + index) + (index % 5 - 2) * .31);
+        transform.position.set(Math.cos(angle) * radius, baseY + treeHeight * height + lift, Math.sin(angle) * radius);
+        transform.rotation.set(0,0,0);
+        transform.scale.setScalar(.08 + index % 5 * .016);
+        transform.updateMatrix();
+        balls.setMatrixAt(index, transform.matrix);
+      }
+      balls.instanceMatrix.needsUpdate = true;
+    },
+  };
+}

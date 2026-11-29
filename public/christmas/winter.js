@@ -1,121 +1,125 @@
 import {landscape} from './landscape.js';
+import {winterMusic} from './music.js';
 
 const stage = document.querySelector('#stage');
-const floating = document.querySelector('#floating');
 const morph = document.querySelector('#morph');
-const album = document.querySelector('#album');
 const hint = document.querySelector('#hint');
-const viewer = document.querySelector('#viewer');
-const upload = document.querySelector('#upload');
-const portrait = document.querySelector('#portrait');
-const caption = document.querySelector('#caption');
-const counter = document.querySelector('#counter');
-const treeHint = '轻点散开粒子 · 拖动旋转 · 滚轮或双指缩放';
-const photos = [
-  {src:'./frost.webp', name:'霜蓝 · 冰川计算助手'},
-  {src:'./ember.webp', name:'暖绯 · 创意生成助手'},
-  {src:'./tide.webp', name:'暮潮 · 深海推理助手'},
-];
+const navigation = document.querySelector('#photo-controls');
+const countdown = document.querySelector('#countdown');
+const music = document.querySelector('#music');
+const treeHint = '轻点散开 · 点相框看立绘 · 拖动旋转 · 双指或滚轮缩放';
 
-let selected = 0;
+function updateCountdown() {
+  const now = Date.now();
+  const localYear = new Date(now + 8 * 3600_000).getUTCFullYear();
+  const christmas = year => Date.UTC(year, 11, 24, 16);
+  const thisChristmas = christmas(localYear);
+  if (now >= thisChristmas && now < thisChristmas + 86400_000) {
+    countdown.textContent = '圣诞快乐';
+    return;
+  }
+  const seconds = Math.max(0, Math.floor(((now < thisChristmas ? thisChristmas : christmas(localYear + 1)) - now) / 1000));
+  countdown.textContent = '距圣诞 ' + Math.floor(seconds / 86400) + ' 天 ' +
+    String(Math.floor(seconds / 3600) % 24).padStart(2, '0') + ' 时 ' +
+    String(Math.floor(seconds / 60) % 60).padStart(2, '0') + ' 分';
+}
+updateCountdown();
+setInterval(updateCountdown, 1000);
+
+const soundtrack = winterMusic();
+music.addEventListener('click', async () => {
+  music.disabled = true;
+  try {
+    const playing = await soundtrack.toggle();
+    const label = playing ? '关闭音乐' : '播放音乐';
+    music.setAttribute('aria-pressed', String(playing));
+    music.setAttribute('aria-label', label);
+    music.title = label;
+  } catch {
+    hint.textContent = '当前浏览器无法播放音乐';
+  } finally {
+    music.disabled = false;
+  }
+});
+
+let scene;
 let expanded = false;
-let updateScene;
-let returnFocus;
+let selected = -1;
+let nextPhoto = 0;
+let arrivalTimer;
+const previousButton = document.querySelector('#previous');
+const nextButton = document.querySelector('#next');
+const closeButton = document.querySelector('#close-photo');
 
-function selectPhoto(index) {
-  selected = (index + photos.length) % photos.length;
-  const photo = photos[selected];
-  portrait.src = photo.src;
-  portrait.alt = photo.name;
-  caption.textContent = photo.name;
-  counter.textContent = (selected + 1) + ' / ' + photos.length;
+function renderState() {
+  scene.setState(expanded, selected);
+  navigation.hidden = selected < 0;
+  const label = expanded ? '聚合圣诞树' : '散开圣诞树';
+  morph.setAttribute('aria-label', label);
+  morph.title = label;
+  morph.setAttribute('aria-pressed', String(expanded));
+  if (selected >= 0) {
+    hint.textContent = scene.photoName(selected) + ' · ' + (selected + 1) + ' / ' + scene.photoCount + ' · 用右侧箭头切换，点空白处关闭';
+  } else {
+    hint.textContent = expanded ? '点击漂浮相框查看立绘 · 点击空白处聚合' : treeHint;
+  }
 }
 
-function openPhoto(index, trigger) {
-  selectPhoto(index);
-  if(viewer.open) return;
-  returnFocus = trigger;
-  viewer.showModal();
+function focusPhoto(index) {
+  clearTimeout(arrivalTimer);
+  expanded = true;
+  selected = (index + scene.photoCount) % scene.photoCount;
+  nextPhoto = (selected + 1) % scene.photoCount;
+  renderState();
 }
 
-function addFrame(photo, index) {
-  const card = document.createElement('button');
-  card.className = 'photo';
-  card.type = 'button';
-  card.setAttribute('aria-label', '查看'+photo.name);
-  const thumb = document.createElement('img');
-  thumb.src = photo.src;
-  thumb.alt = '';
-  card.append(thumb);
-  card.addEventListener('click', () => openPhoto(index, card));
-  floating.append(card);
+function closePhoto() {
+  if (selected < 0) return;
+  const returnFocus = navigation.contains(document.activeElement);
+  selected = -1;
+  renderState();
+  if (returnFocus) morph.focus();
 }
 
 function toggleTree() {
+  clearTimeout(arrivalTimer);
+  if (navigation.contains(document.activeElement)) morph.focus();
   expanded = !expanded;
-  morph.setAttribute('aria-pressed', String(expanded));
-  morph.textContent = expanded ? '聚合圣诞树' : '散开圣诞树';
-  hint.textContent = expanded ? '点相框看大图 · 点空白处收拢粒子' : treeHint;
-  floating.hidden = !expanded;
-  updateScene?.(expanded);
+  selected = -1;
+  renderState();
+  if (expanded) arrivalTimer = setTimeout(() => focusPhoto(nextPhoto), 1080);
 }
 
-photos.forEach(addFrame);
-morph.addEventListener('click', toggleTree);
-album.addEventListener('click', () => openPhoto(selected, album));
-document.querySelector('#previous').addEventListener('click', () => selectPhoto(selected - 1));
-document.querySelector('#next').addEventListener('click', () => selectPhoto(selected + 1));
-viewer.addEventListener('keydown', event => {
-  if(event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-  event.preventDefault();
-  selectPhoto(selected + (event.key === 'ArrowLeft' ? -1 : 1));
-});
-viewer.addEventListener('close', () => returnFocus?.focus());
-
-upload.addEventListener('change', async () => {
-  const files = [...upload.files];
-  upload.value = '';
-  const first = photos.length;
-  for(const file of files.slice(0, Math.max(0, 9 - photos.length))) {
-    if(!/^image\/(jpeg|png|webp|avif)$/.test(file.type) || file.size > 10 * 1024 * 1024) continue;
-    const src = URL.createObjectURL(file);
-    const image = new Image();
-    image.src = src;
-    try {
-      await image.decode();
-      if(photos.length >= 9) {
-        URL.revokeObjectURL(src);
-        break;
-      }
-      const photo = {src, name:file.name};
-      photos.push(photo);
-      addFrame(photo, photos.length - 1);
-    } catch {
-      URL.revokeObjectURL(src);
-    }
-  }
-  if(photos.length > first) {
-    openPhoto(first, upload);
-    hint.textContent = '已添加相片，仅在此页面的当前会话中展示';
-  } else {
-    hint.textContent = photos.length >= 9 ? '相册最多展示 9 张' : '请选择不超过 10 MB 的 JPG、PNG、WebP 或 AVIF 图片';
-  }
-});
+function clickScene(index) {
+  if (index >= 0 && index !== selected) focusPhoto(index);
+  else if (selected >= 0) closePhoto();
+  else toggleTree();
+}
 
 try {
   const backdrop = landscape(document.querySelector('.landscape'));
   backdrop.resize();
   backdrop.draw(0);
   const {createScene} = await import('./scene.js');
-  updateScene = createScene(stage, backdrop, floating, toggleTree);
+  scene = createScene(stage, backdrop, clickScene);
   morph.disabled = false;
-  hint.textContent = treeHint;
-} catch {
-  morph.disabled = true;
-  floating.hidden = true;
-  const message = document.createElement('p');
-  message.className = 'error';
-  message.textContent = '暂时无法启动 3D 场景。可以继续浏览冬夜相册。';
-  stage.append(message);
-  hint.textContent = '冬夜相册仍可打开';
+  morph.addEventListener('click', toggleTree);
+  previousButton.addEventListener('click', () => focusPhoto(selected - 1));
+  nextButton.addEventListener('click', () => focusPhoto(selected + 1));
+  closeButton.addEventListener('click', closePhoto);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') closePhoto();
+    if (selected >= 0 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault();
+      focusPhoto(selected + (event.key === 'ArrowLeft' ? -1 : 1));
+    }
+    if (event.target === stage && (event.key === ' ' || event.key === 'Enter')) {
+      event.preventDefault();
+      clickScene(-1);
+    }
+  });
+  renderState();
+} catch (error) {
+  console.error(error);
+  hint.textContent = '此浏览器暂时无法运行 3D 场景';
 }

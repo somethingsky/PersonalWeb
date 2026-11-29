@@ -1,4 +1,6 @@
 import * as THREE from './vendor/three.module.min.js';
+import {createPhotos} from './photos.js';
+import {createDecorations} from './decorations.js';
 
 const tau = 2 * Math.PI;
 const color = value => new THREE.Color(value);
@@ -18,13 +20,13 @@ function particleField(positions, spread, colors, sizes, phases) {
   attribute('phase',phases,1);
   const material = new THREE.ShaderMaterial({
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-    uniforms:{time:{value:0}, morph:{value:0}, pixels:{value:1}, fall:{value:0}},
+    uniforms:{time:{value:0}, morph:{value:0}, pixels:{value:1}, fall:{value:0}, haze:{value:0}},
     vertexShader:`
       attribute vec3 destination;
       attribute vec3 tint;
       attribute float diameter;
       attribute float phase;
-      uniform float time, morph, pixels, fall;
+      uniform float time, morph, pixels, fall, haze;
       varying vec3 hue;
       varying float glow;
       void main() {
@@ -38,6 +40,7 @@ function particleField(positions, spread, colors, sizes, phases) {
         gl_Position = projectionMatrix * mv;
         gl_PointSize = clamp(diameter * pixels * 19. / -mv.z, 1., 44.);
         glow = .73+.27*sin(time*(1.2+diameter*.1)+phase);
+        glow *= mix(1., .077+.14*morph, haze);
         hue = tint;
       }`,
     fragmentShader:`
@@ -61,7 +64,7 @@ function createParticles(compact) {
   let seed=45194;
   const random=()=>((seed=Math.imul(1664525,seed)+1013904223|0)>>>0)/4294967296;
   const needles=['#2265ac','#4ba7dc','#7bddf9','#a9edff','#f1d2a1'].map(color);
-  const ornaments=['#ffe2a5','#c6f7ff','#ff8fc6','#aeaeff','#fff'].map(color);
+  const ornaments=['#ff4b67','#ffca71','#58deff','#a59dff','#81ffbf','#fff'].map(color);
   function add(x,y,z,tint,size,dispersion) {
     const angle=random()*tau;
     const radius=(1+4*Math.sqrt(random()))*dispersion;
@@ -81,17 +84,31 @@ function createParticles(compact) {
     const tint=needles[Math.floor(Math.pow(random(),1.6)*needles.length)];
     add(Math.cos(angle)*radius,baseY+treeHeight*height-.24*radius/3.35,Math.sin(angle)*radius,tint,1.3+random()*2.5,1);
   }
-  for(let index=0;index<1050;index++){
-    const height=index/1050;
-    const angle=height*tau*6.5;
-    const radius=radiusAt(height)+.22;
-    add(Math.cos(angle)*radius,baseY+treeHeight*height,Math.sin(angle)*radius,ornaments[index%7 ? 1 : 0],2.1+random()*2.7,.07);
-  }
-  for(let index=0;index<195;index++){
-    const height=random()*.94, angle=random()*tau, radius=radiusAt(height)+.14;
-    add(Math.cos(angle)*radius,baseY+treeHeight*height,Math.sin(angle)*radius,ornaments[index%ornaments.length],4+random()*9,.87);
+  for(let index=0;index<(compact?410:760);index++){
+    const height=random()*.97, angle=random()*tau, radius=radiusAt(height)+.14;
+    add(Math.cos(angle)*radius,baseY+treeHeight*height,Math.sin(angle)*radius,ornaments[index%ornaments.length],3.2+random()*7,.58);
   }
   return particleField(positions,destinations,colors,sizes,phases);
+}
+
+function createHalo(compact) {
+  const positions=[], spread=[], colors=[], sizes=[], phases=[];
+  const palette=[color('#298aff'),color('#7cf8ff'),color('#cdc5ff'),color('#ffc98b')];
+  for (let index=0;index<(compact?390:860);index++) {
+    const phase=index*2.39996;
+    const height=Math.random();
+    const ring=radiusAt(height)+Math.random()*.45;
+    const radius=2+Math.pow(Math.random(),.55)*(compact?4:6);
+    positions.push(Math.cos(phase)*ring,.27+height*treeHeight,Math.sin(phase)*ring);
+    spread.push(Math.cos(phase)*radius,.12+height*9.5,Math.sin(phase)*radius*.72);
+    const tint=palette[index%palette.length];
+    colors.push(tint.r,tint.g,tint.b);
+    sizes.push(9+Math.random()*22);
+    phases.push(phase%tau);
+  }
+  const halo=particleField(positions,spread,colors,sizes,phases);
+  halo.material.uniforms.haze.value=1;
+  return halo;
 }
 
 function createSnow(compact) {
@@ -137,60 +154,37 @@ function createStar() {
   return model;
 }
 
-function createGifts(tree) {
-  const box=new THREE.BoxGeometry(1,1,1);
-  const ribbon=new THREE.MeshStandardMaterial({color:0xffdc93,metalness:.38,roughness:.38});
-  const wrapping=[0x943554,0x297d98,0x53478e,0x137467].map(tint=>new THREE.MeshStandardMaterial({color:tint,metalness:.2,roughness:.42}));
-  return Array.from({length:14},(_,i)=>{
-    const gift=new THREE.Group();
-    const body=new THREE.Mesh(box,wrapping[i%wrapping.length]);
-    const vertical=new THREE.Mesh(box,ribbon);
-    const horizontal=new THREE.Mesh(box,ribbon);
-    vertical.scale.set(.15,1.025,1.025);
-    horizontal.scale.set(1.025,1.025,.15);
-    gift.add(body,vertical,horizontal);
-    gift.scale.setScalar(.24+(i%5)*.079);
-    tree.add(gift);
-    return gift;
-  });
-}
-
-export function createScene(stage, backdrop, floating, onToggle) {
+export function createScene(stage, backdrop, onClick) {
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
   const scene=new THREE.Scene();
   const camera=new THREE.PerspectiveCamera(40,1,.1,60);
   const compact=matchMedia('(pointer: coarse)').matches || innerWidth<700;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const tree=new THREE.Group();
-  const particles=createParticles(compact), snow=createSnow(compact), star=createStar();
-  const gifts=createGifts(tree);
-  tree.add(particles,star);
+  const particles=createParticles(compact), halo=createHalo(compact), snow=createSnow(compact), star=createStar();
+  const fields=[particles,halo,snow];
+  const decorations=createDecorations(tree, compact, radiusAt, baseY, treeHeight, glowTexture());
+  const photos=createPhotos(scene);
+  tree.add(particles,halo,star);
   scene.add(tree,snow,new THREE.HemisphereLight(0xd5edff,0x8e739c,2));
   const light=new THREE.PointLight(0xffe2c1,60,19);
-  light.position.set(1.2,3.5,4.7);
+  light.position.set(1.2,4.4,4.7);
   scene.add(light);
-  const floor=new THREE.Mesh(new THREE.PlaneGeometry(12,12),new THREE.MeshBasicMaterial({
-    map:glowTexture(),color:0x5cb3ff,transparent:true,depthWrite:false,opacity:.58,blending:THREE.AdditiveBlending,
-  }));
-  floor.rotation.x=-Math.PI/2;
-  scene.add(floor);
   stage.appendChild(renderer.domElement);
 
-  let width=1,height=1,zoom=1,yaw=0,elevation=0,target=0,amount=0,time=0,previousTime=0;
+  let zoom=1,yaw=0,elevation=0,target=0,amount=0,time=0,previousTime=0,selected=-1;
   let backdropTime=-1;
-  const projected=new THREE.Vector3();
+  const pointerPosition=new THREE.Vector2();
   const pointers=new Map();
   let moved=false;
   const resize=()=>{
     const rect=stage.getBoundingClientRect();
-    width=rect.width;
-    height=rect.height;
     renderer.setPixelRatio(Math.min(devicePixelRatio,compact?1.35:1.7));
-    renderer.setSize(width,height,false);
-    camera.aspect=width/Math.max(1,height);
+    renderer.setSize(rect.width,rect.height,false);
+    camera.aspect=rect.width/Math.max(1,rect.height);
     camera.fov=camera.aspect<.85?52:40;
     camera.updateProjectionMatrix();
-    for(const points of [particles,snow]) points.material.uniforms.pixels.value=renderer.getPixelRatio();
+    for(const points of fields) points.material.uniforms.pixels.value=renderer.getPixelRatio();
     backdrop.resize();
     backdropTime=-1;
   };
@@ -201,40 +195,25 @@ export function createScene(stage, backdrop, floating, onToggle) {
     const delta=Math.min(.05,(stamp-previousTime)/1000);
     previousTime=stamp;
     if(!reduced.matches) time+=delta;
-    amount=reduced.matches?target:THREE.MathUtils.damp(amount,target,4.5,delta);
+    amount=reduced.matches?target:THREE.MathUtils.damp(amount,target,target?4.4:3.8,delta);
     particles.material.uniforms.morph.value=amount;
-    for(const points of [particles,snow]) points.material.uniforms.time.value=time;
+    halo.material.uniforms.morph.value=amount;
+    for(const points of fields) points.material.uniforms.time.value=time;
     tree.rotation.y=yaw+time*.11;
     star.rotation.y=-tree.rotation.y;
     const narrow=camera.aspect<.85;
-    const distance=(narrow?16.5:17.1)/zoom;
+    const distance=(narrow?16.8:17.8)/zoom;
     camera.position.set(0,5.65+elevation,distance);
     camera.lookAt(0,narrow?4.86:4.22,0);
-    for(const [index,gift] of gifts.entries()){
-      const angle=index*2.399+time*.27*amount;
-      const radius=2.6+(index%4)*.36+amount*(.9+index%3);
-      gift.position.set(Math.cos(angle)*radius,.23+amount*(.55+index*.55+Math.sin(time+index)*.3),Math.sin(angle)*radius);
-      gift.rotation.set(amount*(time*.28+index),index+amount*time*.31,amount*(time*.15-index));
-    }
+    camera.updateMatrixWorld();
+    decorations.draw(time, amount);
+    photos.draw(camera, time, yaw, amount, selected, delta, reduced.matches);
     if(backdropTime<0 || time-backdropTime>.036){
       backdrop.draw(time);
       backdropTime=time;
     }
     renderer.render(scene,camera);
 
-    const frames=floating.children;
-    for(let index=0;index<frames.length;index++){
-      const angle=index*tau/frames.length+tree.rotation.y*.83+time*.13;
-      const radius=narrow?2.55:4.0;
-      projected.set(Math.cos(angle)*radius,2.05+(index%3)*1.82+Math.sin(time+index)*.24,Math.sin(angle)*2.5).project(camera);
-      const photo=frames[index];
-      const tilt=Math.sin(angle)*9;
-      photo.style.left=((projected.x+1)*width*.5)+'px';
-      photo.style.top=((1-projected.y)*height*.5)+'px';
-      photo.style.transform='translate(-50%,-50%) rotate('+tilt+'deg)';
-      photo.style.opacity=String(.7+.3*(Math.sin(angle)+1)*.5);
-      photo.style.zIndex=String(Math.sin(angle)>0?2:1);
-    }
     requestAnimationFrame(draw);
   }
 
@@ -265,7 +244,10 @@ export function createScene(stage, backdrop, floating, onToggle) {
     }
   });
   stage.addEventListener('pointerup',event=>{
-    if(pointers.delete(event.pointerId) && !pointers.size && !moved) onToggle();
+    if (!pointers.delete(event.pointerId) || pointers.size || moved) return;
+    const rect=stage.getBoundingClientRect();
+    pointerPosition.set(2*(event.clientX-rect.left)/rect.width-1,1-2*(event.clientY-rect.top)/rect.height);
+    onClick(photos.pick(pointerPosition,camera));
   });
   stage.addEventListener('lostpointercapture',event=>pointers.delete(event.pointerId));
   stage.addEventListener('pointercancel',event=>pointers.delete(event.pointerId));
@@ -274,5 +256,12 @@ export function createScene(stage, backdrop, floating, onToggle) {
     updateZoom(Math.exp(-event.deltaY*.001));
   },{passive:false});
   requestAnimationFrame(draw);
-  return expanded=>{target=expanded?1:0};
+  return {
+    photoCount:photos.count,
+    photoName:photos.name,
+    setState(expanded, index) {
+      target = expanded ? 1 : 0;
+      selected = index;
+    },
+  };
 }

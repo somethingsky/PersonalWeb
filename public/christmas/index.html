@@ -13,35 +13,27 @@
 <body>
   <main class="winter">
     <canvas class="landscape" aria-hidden="true"></canvas>
-    <div id="stage" aria-label="互动圣诞树"></div>
-    <div id="floating" class="floating" hidden></div>
+    <div id="stage" tabindex="0" aria-label="互动圣诞树，按空格切换形态"></div>
     <header class="intro">
       <a class="back" href="/#lab">← 网页实验室</a>
       <h1>Merry<br>Christmas<span>✦</span></h1>
-      <p>极光圣诞树</p>
+      <p class="wish">愿你在漫长的冬夜里，也有一盏为你亮着的灯。</p>
+      <p class="countdown" id="countdown">距圣诞节</p>
     </header>
+    <div class="rail" aria-label="场景控制">
+      <button type="button" id="morph" aria-label="散开圣诞树" title="散开圣诞树" disabled>✦</button>
+      <div id="photo-controls" hidden>
+        <button type="button" id="previous" aria-label="上一张" title="上一张">‹</button>
+        <button type="button" id="next" aria-label="下一张" title="下一张">›</button>
+        <button type="button" id="close-photo" aria-label="关闭照片" title="关闭照片">×</button>
+      </div>
+    </div>
     <footer class="controls">
       <p id="hint" aria-live="polite">正在载入粒子圣诞树…</p>
-      <div class="actions">
-        <button id="morph" type="button" aria-pressed="false" disabled>散开圣诞树</button>
-        <button id="album" type="button">冬夜相册</button>
-        <label class="upload" for="upload">添加相片</label>
-        <input type="file" id="upload" accept="image/jpeg,image/png,image/webp,image/avif" multiple>
-      </div>
+      <a class="credits" href="https://github.com/lXiaoSel1/AI-Buddy/blob/5a3d8275e0eaa41991b4cae76e412ac8542d599d/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">角色立绘 · AI-Buddy</a>
+      <button type="button" id="music" aria-pressed="false" aria-label="播放音乐" title="播放音乐">♫</button>
     </footer>
     <noscript><p class="error">请启用 JavaScript 体验互动场景。</p></noscript>
   </main>
-  <dialog id="viewer" aria-labelledby="caption">
-    <div class="viewer-head">
-      <span id="counter"></span>
-      <form method="dialog"><button type="submit" aria-label="关闭相册">×</button></form>
-    </div>
-    <img id="portrait" alt="">
-    <div class="viewer-foot">
-      <button type="button" id="previous" aria-label="上一张">‹</button>
-      <h2 id="caption"></h2>
-      <button type="button" id="next" aria-label="下一张">›</button>
-    </div>
-  </dialog>
 </body>
 </html>
