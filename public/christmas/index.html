@@ -6,6 +6,8 @@
   <meta name="description" content="在蓝色极光和雪山下，散开一棵粒子圣诞树，拾起漂浮的冬夜相片。">
   <title>极光圣诞树 · SIGNAL 网页实验室</title>
   <link rel="stylesheet" href="./winter.css">
+  <link rel="modulepreload" href="./vendor/three.core.min.js">
+  <link rel="modulepreload" href="./vendor/three.module.min.js">
   <script type="module" src="./winter.js"></script>
 </head>
 <body>
@@ -19,9 +21,9 @@
       <p>极光圣诞树</p>
     </header>
     <footer class="controls">
-      <p id="hint" aria-live="polite">轻点散开粒子 · 拖动旋转 · 滚轮或双指缩放</p>
+      <p id="hint" aria-live="polite">正在载入粒子圣诞树…</p>
       <div class="actions">
-        <button id="morph" type="button" aria-pressed="false">散开圣诞树</button>
+        <button id="morph" type="button" aria-pressed="false" disabled>散开圣诞树</button>
         <button id="album" type="button">冬夜相册</button>
         <label class="upload" for="upload">添加相片</label>
         <input type="file" id="upload" accept="image/jpeg,image/png,image/webp,image/avif" multiple>

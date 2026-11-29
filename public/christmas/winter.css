@@ -22,6 +22,7 @@ h1 span{font:400 .34em/1 Georgia,serif;color:#ffd994;margin-left:.33em;vertical-
 button,.upload{font:inherit;font-size:13px;cursor:pointer}
 .actions button,.upload{padding:10px 13px;border-radius:999px;color:#e5f4ff;background:#0f1d35e8;border:1px solid #8ecbfa63;pointer-events:auto}
 .actions button:first-child{background:#e1f1ff;color:#132443;border-color:#e1f1ff}
+.actions button:disabled{opacity:.55;cursor:default}
 .actions button:hover,.upload:hover{box-shadow:0 0 14px #81d5ff54}
 #upload{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
 button:focus-visible,a:focus-visible,.actions:has(#upload:focus-visible) .upload{outline:2px solid #ffe1a6;outline-offset:3px}

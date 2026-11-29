@@ -1,5 +1,4 @@
 import * as THREE from './vendor/three.module.min.js';
-import {landscape} from './landscape.js';
 
 const tau = 2 * Math.PI;
 const color = value => new THREE.Color(value);
@@ -156,11 +155,10 @@ function createGifts(tree) {
   });
 }
 
-export function createScene(stage, canvas, floating, onToggle) {
+export function createScene(stage, backdrop, floating, onToggle) {
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
   const scene=new THREE.Scene();
   const camera=new THREE.PerspectiveCamera(40,1,.1,60);
-  const backdrop=landscape(canvas);
   const compact=matchMedia('(pointer: coarse)').matches || innerWidth<700;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const tree=new THREE.Group();

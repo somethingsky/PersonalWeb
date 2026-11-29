@@ -1,3 +1,5 @@
+import {landscape} from './landscape.js';
+
 const stage = document.querySelector('#stage');
 const floating = document.querySelector('#floating');
 const morph = document.querySelector('#morph');
@@ -8,6 +10,7 @@ const upload = document.querySelector('#upload');
 const portrait = document.querySelector('#portrait');
 const caption = document.querySelector('#caption');
 const counter = document.querySelector('#counter');
+const treeHint = '轻点散开粒子 · 拖动旋转 · 滚轮或双指缩放';
 const photos = [
   {src:'./frost.webp', name:'霜蓝 · 冰川计算助手'},
   {src:'./ember.webp', name:'暖绯 · 创意生成助手'},
@@ -52,7 +55,7 @@ function toggleTree() {
   expanded = !expanded;
   morph.setAttribute('aria-pressed', String(expanded));
   morph.textContent = expanded ? '聚合圣诞树' : '散开圣诞树';
-  hint.textContent = expanded ? '点相框看大图 · 点空白处收拢粒子' : '轻点散开粒子 · 拖动旋转 · 滚轮或双指缩放';
+  hint.textContent = expanded ? '点相框看大图 · 点空白处收拢粒子' : treeHint;
   floating.hidden = !expanded;
   updateScene?.(expanded);
 }
@@ -100,9 +103,13 @@ upload.addEventListener('change', async () => {
 });
 
 try {
+  const backdrop = landscape(document.querySelector('.landscape'));
+  backdrop.resize();
+  backdrop.draw(0);
   const {createScene} = await import('./scene.js');
-  updateScene = createScene(stage, document.querySelector('.landscape'), floating, toggleTree);
-  updateScene(expanded);
+  updateScene = createScene(stage, backdrop, floating, toggleTree);
+  morph.disabled = false;
+  hint.textContent = treeHint;
 } catch {
   morph.disabled = true;
   floating.hidden = true;
