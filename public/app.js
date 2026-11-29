@@ -13,7 +13,7 @@ function chart(item,small=false){
  const coords=points.map((p,i)=>[left+i*(right-left)/(points.length-1),bottom-(p.value-low)/(high-low)*(bottom-top)]);
  const fmt=n=>n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
  if(!small){
-  for(let i=0;i<=4;i++){const y=top+i*(bottom-top)/4,line=svg('line',{x1:left,y1:y,x2:right,y2:y,class:'chart-grid'}),label=svg('text',{x:left-10,y:y+4,'text-anchor':'end',class:'axis-label'});label.textContent=fmt(high-i*(high-low)/4);graph.append(line,label)}
+  for(let i=0;i<=4;i++){const y=top+i*(bottom-top)/4,line=svg('line',{x1:left,y1:y,x2:right,y2:y,class:'chart-grid'}),label=svg('text',{x:left-10,y:y+4,'text-anchor':'end',class:'axis-label'});label.textContent=(high-i*(high-low)/4).toLocaleString('zh-CN',{maximumFractionDigits:0});graph.append(line,label)}
   for(let i=0;i<3;i++){const idx=Math.round(i*(points.length-1)/2),label=svg('text',{x:coords[idx][0],y:298,'text-anchor':i===0?'start':i===2?'end':'middle',class:'axis-label'});label.textContent=points[idx].date||new Date(points[idx].time*1000).toISOString().slice(0,10);graph.append(label)}
  }
  const line=coords.map(([x,y],i)=>`${i?'L':'M'}${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
