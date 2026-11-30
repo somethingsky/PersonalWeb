@@ -3,7 +3,6 @@ import base64
 import html
 import json
 import logging
-import mimetypes
 import os
 import re
 import threading
@@ -318,9 +317,40 @@ def scheduler():
         time.sleep(max(INTERVAL, 300))
 
 
+STATIC_MOUNTS = (
+    ('/assets/', 'experiment-scen/confession-web/assets'),
+    ('/demo/', 'experiment-scen/confession-web'),
+    ('/christmas/vendor/', 'public/vendor/three'),
+    ('/christmas/', 'experiment-scen/christmas'),
+    ('/vendor/', 'public/vendor'),
+    ('/', 'public/portal'),
+)
+STATIC_TYPES = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.txt': 'text/plain; charset=utf-8',
+    '.webp': 'image/webp',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.svg': 'image/svg+xml',
+    '.ico': 'image/x-icon',
+    '.woff2': 'font/woff2',
+    '.mp3': 'audio/mpeg',
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        path = urllib.parse.urlsplit(self.path).path
+        self.serve(send_body=True)
+
+    def do_HEAD(self):
+        self.serve(send_body=False)
+
+    def serve(self, send_body):
+        request = urllib.parse.urlsplit(self.path)
+        path = request.path
         if path == '/api/data':
             state = load_state()
             state.pop('model_catalog', None)
@@ -328,88 +358,84 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(section.get('summary'), dict):
                     section['summary'] = {'text': section['summary'].get('text', '')}
             body = json.dumps(state, ensure_ascii=False).encode()
-            content_type = 'application/json; charset=utf-8'
-        elif path in ('/demo', '/christmas'):
+            self.send_content_headers(200, 'application/json; charset=utf-8', len(body))
+            if send_body:
+                self.wfile.write(body)
+            return
+
+        if path in ('/demo', '/christmas'):
+            location = urllib.parse.urlunsplit(('', '', path + '/', request.query, ''))
             self.send_response(308)
-            self.send_header('Location', path + '/')
+            self.send_header('Location', location)
             self.send_header('Content-Length', '0')
             self.end_headers()
             return
-        elif path.startswith('/demo/') or path.startswith('/assets/'):
-            # Keep old /assets/ links working without exposing files outside the demo.
-            relative = urllib.parse.unquote(path[6:] if path.startswith('/demo/') else path[1:])
-            if not relative:
-                relative = 'index.html'
-            root = (ROOT / 'demo').resolve()
-            target = (root / relative).resolve()
-            if not target.is_relative_to(root) or not target.is_file():
-                self.send_error(404)
+
+        for prefix, directory in STATIC_MOUNTS:
+            if path.startswith(prefix):
+                self.serve_file(ROOT / directory, path[len(prefix):], send_body)
                 return
-            try:
-                body = target.read_bytes()
-            except OSError:
-                self.send_error(404)
-                return
-            content_type = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
-            range_header = self.headers.get('Range')
-            if range_header:
-                match = re.fullmatch(r'bytes=(\d*)-(\d*)', range_header.strip())
-                if not match or not any(match.groups()):
-                    self.send_error(416)
-                    return
-                start_text, end_text = match.groups()
-                if start_text:
-                    start = int(start_text)
-                    end = min(int(end_text), len(body) - 1) if end_text else len(body) - 1
-                else:
-                    start = max(0, len(body) - int(end_text))
-                    end = len(body) - 1
-                if start >= len(body) or start > end:
-                    self.send_response(416)
-                    self.send_header('Content-Range', f'bytes */{len(body)}')
-                    self.send_header('Content-Length', '0')
-                    self.end_headers()
-                    return
-                size = len(body)
-                body = body[start:end + 1]
-                self.send_response(206)
-                self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
-                self.send_header('Accept-Ranges', 'bytes')
-                self.send_header('Content-Type', content_type)
-                self.send_header('Content-Length', str(len(body)))
-                self.send_header('X-Content-Type-Options', 'nosniff')
-                self.end_headers()
-                self.wfile.write(body)
-                return
-        elif path.startswith('/christmas/'):
-            directory = (ROOT / 'public' / 'christmas').resolve()
-            relative = urllib.parse.unquote(path[len('/christmas/'):]) or 'index.html'
-            target = (directory / relative).resolve()
-            if not target.is_relative_to(directory) or not target.is_file():
-                self.send_error(404)
-                return
-            body = target.read_bytes()
-            content_type = {
-                '.html': 'text/html; charset=utf-8',
-                '.js': 'text/javascript; charset=utf-8',
-                '.css': 'text/css; charset=utf-8',
-                '.webp': 'image/webp',
-                '.txt': 'text/plain; charset=utf-8',
-            }.get(target.suffix, 'application/octet-stream')
-        elif path in ('/', '/index.html', '/app.js', '/style.css', '/vendor/markdown-it.min.js', '/vendor/purify.min.js'):
-            filename = 'index.html' if path == '/' else path[1:]
-            body = (ROOT / 'public' / filename).read_bytes()
-            content_type = {'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css'}[filename.rsplit('.', 1)[1]] + '; charset=utf-8'
-        else:
-            self.send_error(404)
-            return
-        self.send_response(200)
+        self.send_error(404)
+
+    def send_content_headers(self, status, content_type, length, extra=()):
+        self.send_response(status)
         self.send_header('Content-Type', content_type)
-        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Content-Length', str(length))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
+        for name, value in extra:
+            self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+
+    def serve_file(self, directory, relative, send_body):
+        relative = urllib.parse.unquote(relative) or 'index.html'
+        if any(part.startswith('.') for part in relative.split('/')) or chr(0) in relative or chr(92) in relative:
+            self.send_error(404)
+            return
+        try:
+            root = directory.resolve()
+            target = (root / relative).resolve()
+            content_type = STATIC_TYPES.get(target.suffix.lower())
+            if not target.is_relative_to(root) or not content_type or not target.is_file():
+                self.send_error(404)
+                return
+            file = target.open('rb')
+        except (OSError, RuntimeError):
+            self.send_error(404)
+            return
+
+        with file:
+            size = os.fstat(file.fileno()).st_size
+            start, end = 0, size - 1
+            extra = [('Accept-Ranges', 'bytes')]
+            status = 200
+            range_header = self.headers.get('Range') if send_body else None
+            if range_header:
+                match = re.fullmatch(r'bytes=([0-9]{0,20})-([0-9]{0,20})', range_header.strip())
+                if match and any(match.groups()):
+                    first, last = match.groups()
+                    if first:
+                        start = int(first)
+                        if last:
+                            end = min(end, int(last))
+                    else:
+                        start = max(0, size - int(last))
+                if not match or not any(match.groups()) or start > end:
+                    self.send_content_headers(416, content_type, 0, [('Content-Range', f'bytes */{size}')])
+                    return
+                status = 206
+                extra.append(('Content-Range', f'bytes {start}-{end}/{size}'))
+
+            length = end - start + 1
+            self.send_content_headers(status, content_type, length, extra)
+            if send_body:
+                file.seek(start)
+                while length:
+                    block = file.read(min(length, 64 * 1024))
+                    if not block:
+                        break
+                    self.wfile.write(block)
+                    length -= len(block)
 
 
 if __name__ == '__main__':

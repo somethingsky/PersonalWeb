@@ -2,6 +2,7 @@
 config.json
 .env
 data
-__pycache__
-new
-picture
+**/__pycache__
+*.pyc
+tests
+DEPLOYMENT.md

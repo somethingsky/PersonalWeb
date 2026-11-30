@@ -73,9 +73,15 @@ class AppTests(unittest.TestCase):
     def test_http_demo_ranges_and_public_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / 'demo' / 'assets').mkdir(parents=True)
-            (root / 'demo' / 'index.html').write_text('demo', encoding='utf-8')
-            (root / 'demo' / 'assets' / 'audio.mp3').write_bytes(b'0123456789')
+            confession = root / 'experiment-scen' / 'confession-web'
+            (confession / 'assets').mkdir(parents=True)
+            (confession / 'index.html').write_text('demo', encoding='utf-8')
+            (confession / 'assets' / 'audio.mp3').write_bytes(b'0123456789')
+            christmas = root / 'experiment-scen' / 'christmas'
+            christmas.mkdir()
+            (christmas / 'index.html').write_text('christmas', encoding='utf-8')
+            (root / 'public' / 'portal').mkdir(parents=True)
+            (root / 'public' / 'portal' / 'index.html').write_text('portal', encoding='utf-8')
             (root / 'public' / 'vendor').mkdir(parents=True)
             (root / 'public' / 'vendor' / 'markdown-it.min.js').write_text('test-parser', encoding='utf-8')
             (root / 'private.txt').write_text('private', encoding='utf-8')
@@ -86,7 +92,12 @@ class AppTests(unittest.TestCase):
                 thread.start()
                 base = 'http://127.0.0.1:' + str(server.server_port)
                 try:
+                    self.assertEqual(urllib.request.urlopen(base + '/').read(), b'portal')
                     self.assertEqual(urllib.request.urlopen(base + '/demo/').read(), b'demo')
+                    self.assertEqual(urllib.request.urlopen(base + '/assets/audio.mp3').read(), b'0123456789')
+                    with urllib.request.urlopen(base + '/christmas?scene=tree') as response:
+                        self.assertEqual(response.url, base + '/christmas/?scene=tree')
+                        self.assertEqual(response.read(), b'christmas')
                     with urllib.request.urlopen(base + '/vendor/markdown-it.min.js') as response:
                         self.assertEqual(response.read(), b'test-parser')
                         self.assertIn('javascript', response.headers['Content-Type'])
