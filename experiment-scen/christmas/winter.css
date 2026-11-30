@@ -26,5 +26,8 @@ h1 span{font:400 .34em/1 Georgia,serif;color:#ffd994;margin-left:.33em;vertical-
 #music{position:absolute;bottom:max(12px,env(safe-area-inset-bottom));right:max(14px,env(safe-area-inset-right));pointer-events:auto;font-size:20px}
 button:focus-visible,a:focus-visible{outline:2px solid #ffe1a6;outline-offset:3px}
 .error{position:absolute;z-index:4;left:50%;top:52%;transform:translate(-50%,-50%);text-align:center;color:#d0e5f7;width:80%}
-@media(max-width:650px){.intro{top:max(9px,env(safe-area-inset-top))}h1{margin:6px 0;font-size:clamp(32px,9vw,50px)}.rail{right:8px}.rail button,#music{width:40px;height:40px}.controls{padding-inline:53px}}
+#tour{position:absolute;bottom:max(12px,env(safe-area-inset-bottom));left:max(14px,env(safe-area-inset-left));width:42px;height:42px;border-radius:50%;background:#08162bc9;border:1px solid #91b8de65;color:#d9eeff;font:400 20px/1 system-ui;cursor:pointer;pointer-events:auto;touch-action:manipulation}
+#tour:hover,#tour[aria-pressed=true]{background:#203c5a;color:#ffe0a7;border-color:#e3bb787a}
+#tour:disabled{opacity:.35;cursor:default}
+@media(max-width:650px){.intro{top:max(9px,env(safe-area-inset-top))}h1{margin:6px 0;font-size:clamp(32px,9vw,50px)}.rail{right:8px}.rail button,#music,#tour{width:40px;height:40px}.controls{padding-inline:58px}}
 @media(max-height:500px){.winter{min-height:310px}h1{font-size:35px}.intro{top:8px}.rail button{width:34px;height:34px}}

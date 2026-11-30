@@ -68,7 +68,7 @@ function makePhoto([name, id, accent], geometry, edge, auraTexture, anisotropy) 
   aura.scale.set(1.88,1.63,1);
   frame.add(backing,aura);
   return {
-    name, frame, aura, hover:0, focused:false, progress:1,
+    name, frame, aura, hover:0, focused:false, progress:1, delay:0,
     from:new THREE.Vector3(), fromRotation:new THREE.Quaternion(), fromScale:0,
   };
 }
@@ -96,6 +96,7 @@ export function createPhotos(scene, anisotropy) {
   const roll = new THREE.Quaternion();
   const rotation = new THREE.Quaternion();
   const tilt = new THREE.Euler();
+  let lastSelected=-1;
   return {
     count:frames.length,
     name:index=>frames[index].name,
@@ -117,6 +118,7 @@ export function createPhotos(scene, anisotropy) {
         2 * 5.35 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * .66 / 1.9,
         2 * 5.35 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * .68 / 1.44,
       );
+      const exchanging=lastSelected>=0 && selected>=0 && selected!==lastSelected;
       for (const [index, photo] of frames.entries()) {
         const {frame} = photo;
         const focused = index === selected;
@@ -126,8 +128,9 @@ export function createPhotos(scene, anisotropy) {
           photo.fromRotation.copy(frame.quaternion);
           photo.fromScale = frame.scale.x;
           photo.progress = 0;
+          photo.delay = focused && exchanging ? .17 : 0;
         }
-        const highlight = index === hovering && selected < 0 ? 1 : 0;
+        const highlight = index === hovering && !focused ? 1 : 0;
         photo.hover = reduced ? highlight : THREE.MathUtils.damp(photo.hover,highlight,8,delta);
         const angle = index / frames.length * Math.PI * 2 + yaw * .78 + time * .18 + expanded * .55;
         const band = Math.floor(index / 2);
@@ -141,14 +144,16 @@ export function createPhotos(scene, anisotropy) {
         if (!focused) rotation.multiply(roll);
         const destination = focused ? near : orbit;
         const scale = focused ? largeScale : .65 + expanded*.13 + photo.hover*.14;
-        photo.progress = reduced ? 1 : Math.min(1,photo.progress+delta/(focused?1.13:.85));
+        const moving = Math.max(0,delta-photo.delay);
+        photo.delay = Math.max(0,photo.delay-delta);
+        photo.progress = reduced ? 1 : Math.min(1,photo.progress+moving/(focused?1.18:.92));
         const t = THREE.MathUtils.smootherstep(photo.progress,0,1);
         const rest = 1-t;
         if (t < 1) {
           const side = orbitX < 0 ? -1 : 1;
           first.copy(photo.from).lerp(destination,.29).addScaledVector(right,side*.95).addScaledVector(up,1.18);
-          second.copy(photo.from).lerp(destination,.70).addScaledVector(right,-side*.85)
-            .addScaledVector(up,.42).addScaledVector(forward,focused ? -.80 : 1.16);
+          second.copy(photo.from).lerp(destination,.70).addScaledVector(right,-side*(focused?.78:1.04))
+            .addScaledVector(up,.42).addScaledVector(forward,focused ? -.70 : 1.50);
           frame.position.copy(photo.from).multiplyScalar(rest**3)
             .addScaledVector(first,3*rest*rest*t).addScaledVector(second,3*rest*t*t).addScaledVector(destination,t**3);
         } else frame.position.copy(destination);
@@ -157,6 +162,7 @@ export function createPhotos(scene, anisotropy) {
         photo.aura.material.opacity = photo.hover*.66+(focused?t*.46:rest*.3);
         frame.updateMatrixWorld();
       }
+      lastSelected=selected;
     },
   };
 }
