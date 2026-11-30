@@ -1,6 +1,9 @@
 import * as THREE from '/vendor/three/three.module.min.js';
 
-const upstream = 'https://raw.githubusercontent.com/lXiaoSel1/AI-Buddy/5a3d8275e0eaa41991b4cae76e412ac8542d599d/assets/theme/';
+const upstream = 'https://raw.githubusercontent.com/lXiaoSel1/AI-Buddy/5a3d8275e0eaa41991b4cae76e412ac8542d599d/assets/';
+const cardWidth = 448;
+const cardHeight = 592;
+const imageBox = {x:13, y:13, width:422, height:515};
 const characters = [
   ['GPT', 'chatgpt', '#4baf9b'],
   ['Claude', 'claude', '#cb885e'],
@@ -10,42 +13,39 @@ const characters = [
   ['Qwen', 'qwen', '#b782ef'],
 ];
 
-function makePhoto([name, id, accent], geometry, edge, auraTexture) {
+function makePhoto([name, id, accent], geometry, edge, auraTexture, anisotropy) {
   const canvas = document.createElement('canvas');
-  canvas.width = 448;
-  canvas.height = 592;
+  canvas.width = cardWidth * 2;
+  canvas.height = cardHeight * 2;
   const context = canvas.getContext('2d');
+  context.scale(2,2);
+  context.imageSmoothingQuality = 'high';
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = anisotropy;
   function paint(image, label) {
-    const {width, height} = canvas;
+    const {x, y, width, height} = imageBox;
     context.fillStyle = '#f2e7d1';
-    context.fillRect(0, 0, width, height);
-    const gradient = context.createLinearGradient(0, 0, width, height);
+    context.fillRect(0, 0, cardWidth, cardHeight);
+    const gradient = context.createLinearGradient(x, y, x + width, y + height);
     gradient.addColorStop(0, accent);
     gradient.addColorStop(1, '#081529');
     context.fillStyle = gradient;
-    context.fillRect(13, 13, 422, 515);
+    context.fillRect(x, y, width, height);
     if (image) {
-      context.save();
-      context.beginPath();
-      context.rect(13, 13, 422, 515);
-      context.clip();
-      const scale = Math.max(422 / image.naturalWidth, 515 / image.naturalHeight);
+      const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
       const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
-      context.drawImage(image, (width - w) / 2, 13 - (h - 515) * .26, w, h);
-      context.restore();
+      context.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
     } else {
       context.fillStyle = '#f3f6ff';
       context.font = '25px system-ui';
       context.textAlign = 'center';
-      context.fillText(label, width / 2, 245);
+      context.fillText(label, cardWidth / 2, 245);
     }
     context.textAlign = 'center';
     context.fillStyle = '#1a2940';
     context.font = '600 33px Georgia';
-    context.fillText(name, width / 2, 571);
+    context.fillText(name, cardWidth / 2, 571);
     texture.needsUpdate = true;
   }
   paint(null, '正在加载');
@@ -53,8 +53,11 @@ function makePhoto([name, id, accent], geometry, edge, auraTexture) {
   image.crossOrigin = 'anonymous';
   image.referrerPolicy = 'no-referrer';
   image.onload = () => paint(image);
-  image.onerror = () => paint(null, '暂时无法读取立绘');
-  image.src = upstream + id + '/portrait.webp';
+  image.onerror = () => {
+    image.onerror = () => paint(null, '暂时无法读取立绘');
+    image.src = upstream + 'theme/' + id + '/portrait.webp';
+  };
+  image.src = upstream + 'card-games/p/' + id + '.webp';
   const frame = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({map:texture, side:THREE.DoubleSide}));
   const backing = new THREE.Mesh(edge, new THREE.MeshStandardMaterial({color:0xd4aa76,roughness:.46,metalness:.26}));
   backing.position.z = -.036;
@@ -70,7 +73,7 @@ function makePhoto([name, id, accent], geometry, edge, auraTexture) {
   };
 }
 
-export function createPhotos(scene) {
+export function createPhotos(scene, anisotropy) {
   const geometry = new THREE.PlaneGeometry(1.44, 1.90);
   const edge = new THREE.BoxGeometry(1.44,1.90,.054);
   const canvas = document.createElement('canvas');
@@ -83,7 +86,7 @@ export function createPhotos(scene) {
   ctx.fillStyle = glow;
   ctx.fillRect(0,0,128,128);
   const auraTexture = new THREE.CanvasTexture(canvas);
-  const frames = characters.map(character => makePhoto(character, geometry, edge, auraTexture));
+  const frames = characters.map(character => makePhoto(character, geometry, edge, auraTexture, anisotropy));
   const meshes = frames.map(photo => photo.frame);
   scene.add(...meshes);
   const ray = new THREE.Raycaster();

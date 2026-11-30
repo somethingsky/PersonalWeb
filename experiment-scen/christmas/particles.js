@@ -65,10 +65,13 @@ function field({count, point, opacity = 1, reveal = 0, fall = 0, soft = 0}) {
         vec2 p = abs(gl_PointCoord-.5)*2.;
         float r = length(p);
         float edge = 1.-smoothstep(.63,1.,r);
-        float core = exp(-10.*r*r);
+        float aa = clamp(fwidth(r)*.5, .025, .25);
+        float core = 1.-smoothstep(.24-aa,.24+aa,r);
+        float inner = exp(-13.*r*r);
         float halo = exp(-3.7*r*r);
         float crossLight = (exp(-p.x * 23.) + exp(-p.y * 23.)) * edge * sparkle * .20;
-        gl_FragColor = vec4(hue, glow * (mix(.80*core+.37*halo, .74*halo, soft)*edge+crossLight));
+        float light = mix(.78*core+.25*inner+.16*halo, .74*halo, soft);
+        gl_FragColor = vec4(hue, min(1., glow * (light*edge+crossLight)));
         #include <colorspace_fragment>
       }`,
   }));
@@ -112,7 +115,7 @@ export function createParticleLayers(compact, radiusAt, baseY, treeHeight) {
     };
   }});
 
-  const haze = field({count:compact ? 310 : 670, opacity:.24, reveal:.9, soft:1, point(index, random) {
+  const haze = field({count:compact ? 310 : 670, opacity:.16, reveal:.9, soft:1, point(index, random) {
     const angle = index*goldenAngle, height = random();
     const radius = radiusAt(height);
     const distance = Math.sqrt(random()) * (compact ? 7 : 11);
