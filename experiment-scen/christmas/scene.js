@@ -47,7 +47,7 @@ export function createScene(stage, backdrop, onClick) {
   const fields=[foliage,dust,haze,...snow];
   const star=createStar();
   const decorations=createDecorations(tree, compact, radiusAt, baseY, treeHeight, glowTexture());
-  const photos=createPhotos(scene);
+  const photos=createPhotos(scene, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   tree.add(foliage,dust,haze,star.model);
   scene.add(tree,...snow,new THREE.HemisphereLight(0xd5edff,0x8e739c,2));
   const light=new THREE.PointLight(0xffe2c1,60,19);
@@ -64,7 +64,10 @@ export function createScene(stage, backdrop, onClick) {
   let moved=false;
   const resize=()=>{
     const rect=stage.getBoundingClientRect();
-    renderer.setPixelRatio(Math.min(devicePixelRatio,compact?1.35:1.7));
+    // Keep finer detail on high-density displays without an unbounded GPU buffer.
+    const area=Math.max(1,rect.width*rect.height);
+    const pixelRatio=Math.max(1,Math.min(devicePixelRatio||1,3,Math.sqrt(6_000_000/area)));
+    renderer.setPixelRatio(pixelRatio);
     renderer.setSize(rect.width,rect.height,false);
     camera.aspect=rect.width/Math.max(1,rect.height);
     camera.fov=camera.aspect<.85?52:40;
