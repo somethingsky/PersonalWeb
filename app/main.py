@@ -319,7 +319,7 @@ def scheduler():
 
 STATIC_MOUNTS = (
     ('/assets/', 'experiment-scen/confession-web/assets'),
-    ('/demo/', 'experiment-scen/confession-web'),
+    ('/confession/', 'experiment-scen/confession-web'),
     ('/christmas/vendor/', 'public/vendor/three'),
     ('/christmas/', 'experiment-scen/christmas'),
     ('/vendor/', 'public/vendor'),
@@ -363,8 +363,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             return
 
-        if path in ('/demo', '/christmas'):
-            location = urllib.parse.urlunsplit(('', '', path + '/', request.query, ''))
+        destination = None
+        if path in ('/demo', '/confession'):
+            destination = '/confession/'
+        elif path.startswith('/demo/'):
+            destination = '/confession/' + path[len('/demo/'):]
+        elif path == '/christmas':
+            destination = '/christmas/'
+        if destination is not None:
+            location = urllib.parse.urlunsplit(('', '', destination, request.query, ''))
             self.send_response(308)
             self.send_header('Location', location)
             self.send_header('Content-Length', '0')
