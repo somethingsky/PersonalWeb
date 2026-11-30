@@ -339,9 +339,45 @@ STATIC_TYPES = {
     '.woff2': 'font/woff2',
     '.mp3': 'audio/mpeg',
 }
+CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; script-src 'self'; script-src-attr 'none'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "img-src 'self' data: https://raw.githubusercontent.com; "
+    "media-src 'self'; connect-src 'self'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+)
 
 
 class Handler(BaseHTTPRequestHandler):
+    server_version = 'PersonalWeb'
+    sys_version = ''
+
+    def end_headers(self):
+        self.send_header('Content-Security-Policy', CONTENT_SECURITY_POLICY)
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
+        self.send_header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+        super().end_headers()
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        if self.command not in ('GET', 'HEAD'):
+            self.send_response(405)
+            self.send_header('Allow', 'GET, HEAD')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return False
+        lengths = self.headers.get_all('Content-Length', [])
+        if 'Transfer-Encoding' in self.headers or lengths not in ([], ['0']):
+            self.send_response(413)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return False
+        return True
+
     def do_GET(self):
         self.serve(send_body=True)
 
@@ -349,7 +385,11 @@ class Handler(BaseHTTPRequestHandler):
         self.serve(send_body=False)
 
     def serve(self, send_body):
-        request = urllib.parse.urlsplit(self.path)
+        try:
+            request = urllib.parse.urlsplit(self.path)
+        except ValueError:
+            self.send_error(400)
+            return
         path = request.path
         if path == '/api/data':
             state = load_state()
@@ -357,6 +397,8 @@ class Handler(BaseHTTPRequestHandler):
             for section in state.get('sections', {}).values():
                 if isinstance(section.get('summary'), dict):
                     section['summary'] = {'text': section['summary'].get('text', '')}
+                if section.get('error'):
+                    section['error'] = '暂时无法更新'
             body = json.dumps(state, ensure_ascii=False).encode()
             self.send_content_headers(200, 'application/json; charset=utf-8', len(body))
             if send_body:
@@ -389,7 +431,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(length))
         self.send_header('Cache-Control', 'no-store')
-        self.send_header('X-Content-Type-Options', 'nosniff')
         for name, value in extra:
             self.send_header(name, value)
         self.end_headers()
