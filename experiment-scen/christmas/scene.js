@@ -1,4 +1,4 @@
-import * as THREE from './vendor/three.module.min.js';
+import * as THREE from '/vendor/three/three.module.min.js';
 import {createPhotos} from './photos.js';
 import {createDecorations} from './decorations.js';
 import {createParticleLayers} from './particles.js';

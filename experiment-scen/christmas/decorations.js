@@ -1,4 +1,4 @@
-import * as THREE from './vendor/three.module.min.js';
+import * as THREE from '/vendor/three/three.module.min.js';
 
 const tau = Math.PI * 2;
 const goldenAngle = 2.39996323;

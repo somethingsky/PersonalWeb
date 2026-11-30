@@ -1,5 +1,6 @@
 services:
   personalweb:
+    image: personalweb-personalweb:latest
     build: .
     restart: unless-stopped
     network_mode: host

@@ -1,9 +1,15 @@
 # Signal / 科技观察
 
-一个自动更新的个人科技门户，聚合 GitHub AI 项目、AI 资讯和主要市场指数，并通过 AI 生成摘要。支持 Docker Compose 部署。
+个人科技门户，聚合 GitHub 周趋势、AI 资讯和主要市场指数。支持 AI 摘要和 Docker Compose。
 
-GitHub 栏目读取官方 Trending 周榜，优先展示可能与 AI 有关的项目，并标注原榜排名；项目分析基于 README，资讯分析基于可读取的来源正文。每轮限制分析数量，结果逐步生成；来源、配额或模型不可用时显示状态。行情使用日线收盘数据，可能延迟或不可用，仅供参考。AI 接口的密钥通过本地配置提供，不应提交到仓库。
+| 目录 | 内容 |
+| --- | --- |
+| `app/` | HTTP 服务、数据采集和摘要 |
+| `public/portal/` | 门户首页 |
+| `public/vendor/` | 门户和实验项目可共用的浏览器库 |
+| `experiment-scen/` | 网页实验室项目，每个实验独立一目录 |
+| `tests/` | 数据和 HTTP 路由测试 |
 
-本地运行需要 Python 3.10 或更高版本：配置 `config.json`（格式见 `config.example.json`），然后执行 `python app/main.py`，访问 `http://localhost:8080`。测试命令为 `python -m unittest discover -s tests`。
+表白网页源码在 `experiment-scen/confession-web/`，入口为 `/demo/`。极光圣诞树在 `experiment-scen/christmas/`，入口为 `/christmas/`。普通克隆即包含两个实验。新增实验时，将页面和专用资源放入 `experiment-scen/` 下的独立目录，在 HTTP 路由和门户实验室添加入口。
 
-网页实验室通过 Git 子模块引用独立维护的 `confession-web` 项目。克隆时使用 `git clone --recurse-submodules <仓库地址>`；已克隆的仓库运行 `git submodule update --init --recursive`。子模块固定在经过验证的版本；需要更新时，在主仓库运行 `git submodule update --remote demo`，检查更新并提交新的子模块指针，再重新构建镜像。
+本地使用 Python 3.10 或更高版本，参考 `config.example.json` 准备本地配置后运行 `python app/main.py`。测试命令为 `python -m unittest discover -s tests`。
