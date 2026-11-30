@@ -54,7 +54,7 @@ export function landscape(canvas) {
     }
   }
 
-  function draw(time, flash=0) {
+  function draw(time, flash=0, gpuAurora=false) {
     context.setTransform(ratio,0,0,ratio,0,0);
     const sky = context.createLinearGradient(0,0,0,height);
     sky.addColorStop(0,'#030514');
@@ -73,31 +73,13 @@ export function landscape(canvas) {
       }
     }
 
-    context.globalCompositeOperation = 'screen';
-    const curtains = [
-      {top:'55,68,223',edge:'54,105,255',altitude:.38,height:.23,phase:1.3,speed:.087},
-      {top:'15,86,230',edge:'31,177,252',altitude:.39,height:.29,phase:.31,speed:.122},
-      {top:'26,118,224',edge:'76,251,239',altitude:.43,height:.20,phase:-.31,speed:.15},
-    ];
-    for (const [band, layer] of curtains.entries()) {
-      const columns = Math.min(225, Math.ceil(width/4));
-      for(let i=0;i<=columns;i++){
-        const x=i/columns, phase=layer.phase;
-        const fold=.108*Math.sin(x*6.1+phase+time*layer.speed)+.040*Math.cos(x*11.7-phase-time*.16);
-        const stream=.016*Math.sin(x*23+time*.27+phase)+.007*Math.cos(x*48-time*.35);
-        const base=height*(layer.altitude+fold+stream-.14*x);
-        const ripples=.5+.5*Math.sin(x*68+time*.86+phase*4)*Math.cos(x*157-time*.48);
-        const intensity=(.12+.47*ripples)*(.65+.35*Math.sin(x*16-time*.27+band)**2);
-        const top=base-height*layer.height*(.54+.46*ripples);
-        const bottom=base+height*(.038+.013*Math.cos(x*19-time*.28));
-        const beam=context.createLinearGradient(0,top,0,bottom);
-        beam.addColorStop(0,'rgba('+layer.top+',0)');
-        beam.addColorStop(.46,'rgba('+layer.top+','+intensity*.24+')');
-        beam.addColorStop(.8,'rgba('+layer.edge+','+intensity*.74+')');
-        beam.addColorStop(1,'rgba('+layer.edge+',0)');
-        context.fillStyle=beam;
-        context.fillRect(x*width,top,width/columns+.48,bottom-top);
-      }
+    if (!gpuAurora) {
+      const aurora = context.createLinearGradient(0,height*.16,width,height*.48);
+      aurora.addColorStop(0,'#154e9600');
+      aurora.addColorStop(.48,'#20629246');
+      aurora.addColorStop(1,'#10358400');
+      context.fillStyle = aurora;
+      context.fillRect(0,0,width,height*.65);
     }
     context.globalCompositeOperation = 'source-over';
     context.drawImage(mountains,0,0,width,height);

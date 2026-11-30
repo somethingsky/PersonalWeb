@@ -1,0 +1,125 @@
+import * as THREE from '/vendor/three/three.module.min.js';
+
+const quadVertex = `
+  varying vec2 screenUV;
+  void main() {
+    screenUV = uv;
+    gl_Position = vec4(position.xy, 0., 1.);
+  }`;
+
+const auroraFragment = `
+  uniform float time, aspect;
+  varying vec2 screenUV;
+
+  vec3 curtain(vec2 p, float phase, float height, vec3 tint) {
+    float x = (p.x - .5) * clamp(aspect, .65, 1.7) + .5;
+    float phaseTime = time * (.095 + phase * .019);
+    float fold = .073*sin(x*5.7+phase+phaseTime)
+               + .045*sin(x*10.3-phase-phaseTime*.84)
+               + .028*sin(x*16.+phaseTime*.67)-.095*(x-.5);
+    float y = p.y - (.54 + fold - phase*.032);
+    float strands = .53+.28*sin(x*107.+time*.52+phase*15.)
+                        +.19*sin(x*186.-time*.38+phase*11.);
+    float heightMotion = height * (.74+.26*sin(x*9.2-phase+time*.2));
+    float sheet = smoothstep(-.022,.015,y) * (1.-smoothstep(.02,heightMotion,y));
+    float crest = exp(-abs(y-.012)*65.) * .32;
+    float drift = .63+.37*sin(x*16.5+phase+time*.40);
+    return tint * (sheet*(.27+.72*strands)*drift + crest);
+  }
+
+  void main() {
+    if (screenUV.y < .38) discard;
+    vec3 light = curtain(screenUV, -.8,.27,vec3(.045,.12,.53))
+               + curtain(screenUV, .19,.32,vec3(.029,.27,.64))
+               + curtain(screenUV, 1.06,.21,vec3(.033,.48,.50));
+    light *= smoothstep(.39,.51,screenUV.y) * (1.-smoothstep(.77,.98,screenUV.y));
+    float opacity = max(light.r,max(light.g,light.b));
+    gl_FragColor = vec4(light / max(.001,opacity), min(.64,opacity*.73));
+    #include <colorspace_fragment>
+  }`;
+
+const blurFragment = `
+  uniform sampler2D source;
+  uniform vec2 stepSize;
+  varying vec2 screenUV;
+  vec4 tap(float weight, float offset) {
+    return texture2D(source, screenUV + stepSize * offset) * weight;
+  }
+  void main() {
+    gl_FragColor = tap(.227027,0.) + tap(.316216,1.384615) + tap(.316216,-1.384615)
+                                   + tap(.070270,3.230769) + tap(.070270,-3.230769);
+  }`;
+
+const bloomFragment = `
+  uniform sampler2D source;
+  uniform float strength;
+  varying vec2 screenUV;
+  void main() {
+    vec3 glow = texture2D(source, screenUV).rgb;
+    float luminance = max(glow.r,max(glow.g,glow.b));
+    if (luminance < .001) discard;
+    gl_FragColor = vec4(glow / luminance, min(.38,luminance * strength));
+    #include <colorspace_fragment>
+  }`;
+
+// Only lights explicitly added to this layer are sampled for Bloom.
+export const BLOOM_LAYER = 1;
+
+export function createOptics(renderer) {
+  const screenCamera = new THREE.Camera();
+  const geometry = new THREE.PlaneGeometry(2,2);
+  function pass(fragmentShader, uniforms, transparent = false) {
+    const material = new THREE.ShaderMaterial({
+      vertexShader:quadVertex, fragmentShader, uniforms, transparent,
+      depthWrite:false, depthTest:false,
+    });
+    const mesh = new THREE.Mesh(geometry,material);
+    mesh.frustumCulled = false;
+    return new THREE.Scene().add(mesh);
+  }
+
+  const emit = new THREE.WebGLRenderTarget(1,1);
+  const blur = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
+  const glow = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
+  const skyUniforms = {time:{value:0}, aspect:{value:1}};
+  const blurUniforms = {source:{value:emit.texture}, stepSize:{value:new THREE.Vector2()}};
+  const glowUniforms = {source:{value:glow.texture}, strength:{value:0.82}};
+  const skyPass = pass(auroraFragment,skyUniforms,true);
+  const blurPass = pass(blurFragment,blurUniforms);
+  const glowPass = pass(bloomFragment,glowUniforms,true);
+  renderer.autoClear = false;
+
+  return {
+    resize(width, height, compact) {
+      skyUniforms.aspect.value = width / Math.max(1,height);
+      const longest = Math.max(1,width,height);
+      const scale = Math.min(compact ? .25 : .44, (compact ? 245 : 475) / longest);
+      const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale));
+      for (const target of [emit,blur,glow]) target.setSize(w,h);
+    },
+    render(scene, camera, time) {
+      const mainLayers = camera.layers.mask;
+      camera.layers.set(BLOOM_LAYER);
+      renderer.setRenderTarget(emit);
+      renderer.clear();
+      renderer.render(scene,camera);
+      camera.layers.mask = mainLayers;
+
+      blurUniforms.source.value = emit.texture;
+      blurUniforms.stepSize.value.set(1.28/emit.width,0);
+      renderer.setRenderTarget(blur);
+      renderer.render(blurPass,screenCamera);
+      blurUniforms.source.value = blur.texture;
+      blurUniforms.stepSize.value.set(0,1.28/emit.height);
+      renderer.setRenderTarget(glow);
+      renderer.render(blurPass,screenCamera);
+
+      renderer.setRenderTarget(null);
+      renderer.clear();
+      skyUniforms.time.value = time;
+      renderer.render(skyPass,screenCamera);
+      renderer.render(glowPass,screenCamera);
+      renderer.render(scene,camera);
+    },
+  };
+}

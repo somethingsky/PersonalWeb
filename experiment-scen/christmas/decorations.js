@@ -1,4 +1,5 @@
 import * as THREE from '/vendor/three/three.module.min.js';
+import {BLOOM_LAYER} from './optics.js';
 
 const tau = Math.PI * 2;
 const goldenAngle = 2.39996323;
@@ -21,6 +22,8 @@ function makeGarland(tree, radiusAt, baseY, treeHeight, compact) {
     new THREE.MeshBasicMaterial({color:0xffdc96,transparent:true,opacity:.72,depthWrite:false,blending:THREE.AdditiveBlending}));
   const garland = new THREE.Group();
   garland.add(core, glow, thread);
+  core.layers.enable(BLOOM_LAYER);
+  thread.layers.enable(BLOOM_LAYER);
   tree.add(garland);
   return garland;
 }
@@ -32,6 +35,7 @@ function makeGround(tree, texture) {
   light.rotation.x = -Math.PI / 2;
   light.position.y = .012;
   tree.add(light);
+  const rings = [];
   for (const [radius, width, opacity] of [[2.94,.023,.60],[3.20,.018,.36],[3.65,.025,.46],[3.89,.009,.26]]) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(radius, radius + width, 112), new THREE.MeshBasicMaterial({
       color:0xffce81, side:THREE.DoubleSide, opacity, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
@@ -39,14 +43,71 @@ function makeGround(tree, texture) {
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = .018;
     tree.add(ring);
+    if (radius===3.65) ring.layers.enable(BLOOM_LAYER);
+    rings.push({ring,opacity});
   }
-  return light;
+  return {light,rings};
+}
+
+function wrappingPaper() {
+  const canvas=document.createElement('canvas');
+  canvas.width=128;
+  canvas.height=512;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#fff';
+  ctx.fillRect(0,0,128,512);
+  for(let pattern=0;pattern<4;pattern++){
+    ctx.save();
+    ctx.translate(0,pattern*128);
+    ctx.beginPath();
+    ctx.rect(0,0,128,128);
+    ctx.clip();
+    for(let y=0;y<128;y+=16){
+      for(let x=0;x<128;x+=16){
+        if (pattern===3 && ((x+y)/16)%2===0) continue;
+        ctx.fillStyle=['#b4b4b4','#c5c5c5','#d0d0d0','#c6c6c6'][pattern];
+        if(pattern===0){
+          ctx.beginPath();
+          ctx.moveTo(x-8,y+16);
+          ctx.lineTo(x+8,y);
+          ctx.lineTo(x+12,y);
+          ctx.lineTo(x-4,y+16);
+          ctx.fill();
+        } else if(pattern===1){
+          ctx.beginPath();
+          ctx.arc(x+8,y+8,2.2,0,tau);
+          ctx.fill();
+        } else if(pattern===2){
+          ctx.fillRect(x+7,y+3,2,10);
+          ctx.fillRect(x+3,y+7,10,2);
+          ctx.fillRect(x+5,y+5,6,6);
+        } else ctx.fillRect(x,y,16,16);
+      }
+    }
+    ctx.restore();
+  }
+  const paper=new THREE.CanvasTexture(canvas);
+  paper.colorSpace=THREE.SRGBColorSpace;
+  return paper;
 }
 
 function makeGifts(tree, count) {
   const box = new THREE.BoxGeometry(1, 1, 1);
+  box.setAttribute('wrapStyle',new THREE.InstancedBufferAttribute(
+    Float32Array.from({length:count},(_,index)=>index%4),1,
+  ));
   const wrapColors = [0xb52d48,0x267fab,0x7651a5,0x17806c,0xb66c20];
-  const body = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({roughness:.36, metalness:.12}), count);
+  const wrap=new THREE.MeshStandardMaterial({roughness:.48,metalness:.08,map:wrappingPaper()});
+  wrap.onBeforeCompile=shader=>{
+    shader.vertexShader='attribute float wrapStyle; varying float paperStyle;\n'+shader.vertexShader.replace(
+      '#include <uv_vertex>','#include <uv_vertex>\npaperStyle = wrapStyle;',
+    );
+    shader.fragmentShader='varying float paperStyle;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      vec2 atlas = vec2(vMapUv.x, (mix(.018,.982,vMapUv.y)+paperStyle)*.25);
+      diffuseColor *= texture2D(map,atlas);
+    `);
+  };
+  const body = new THREE.InstancedMesh(box, wrap, count);
   const ribbon = new THREE.MeshStandardMaterial({color:0xffd48c, metalness:.43, roughness:.29});
   const ribbons = new THREE.InstancedMesh(box, ribbon, count * 2);
   const bows = new THREE.InstancedMesh(new THREE.TorusGeometry(.11,.022,5,11),ribbon,count*2);
@@ -67,8 +128,14 @@ function makeGifts(tree, count) {
   return {body, ribbons, bows, lids, reflections, count};
 }
 
-export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, glowTexture) {
+export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, glowTexture, garlandPoints) {
   const garland = makeGarland(tree, radiusAt, baseY, treeHeight, compact);
+  garland.add(garlandPoints);
+  const garlandMirror = new THREE.Mesh(garland.children[0].geometry,new THREE.MeshBasicMaterial({
+    color:0x91b9be, transparent:true, opacity:.12, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide,
+  }));
+  garlandMirror.scale.y=-.17;
+  tree.add(garlandMirror);
   const ground = makeGround(tree, glowTexture);
   const gifts = makeGifts(tree, compact ? 23 : 34);
   const ballCount = compact ? 39 : 63;
@@ -76,6 +143,19 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
     new THREE.MeshPhysicalMaterial({metalness:.37, roughness:.22, clearcoat:.85, emissive:0x301220, emissiveIntensity:.45}), ballCount);
   balls.frustumCulled = false;
   tree.add(balls);
+  const starShape=new THREE.Shape();
+  for(let i=0;i<10;i++){
+    const angle=Math.PI/2+i*Math.PI/5, radius=i%2 ? .43 : 1;
+    const x=Math.cos(angle)*radius, y=Math.sin(angle)*radius;
+    if(i===0) starShape.moveTo(x,y);
+    else starShape.lineTo(x,y);
+  }
+  const starCount=compact?13:22;
+  const stars=new THREE.InstancedMesh(new THREE.ShapeGeometry(starShape),
+    new THREE.MeshBasicMaterial({color:0xffd58e,side:THREE.DoubleSide}),starCount);
+  stars.frustumCulled=false;
+  stars.layers.enable(BLOOM_LAYER);
+  tree.add(stars);
   for (let index = 0; index < ballCount; index++) {
     balls.setColorAt(index, new THREE.Color([0xea2d42,0xffbc4a,0x369fee][index % 3]));
   }
@@ -98,8 +178,8 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
       const progress = THREE.MathUtils.smoothstep(amount,index%5*.033,.78+index%5*.051);
       const arc = Math.sin(Math.PI*progress)*(.7+index%4*.24);
       const drift = Math.sin(time*(.53+index%7*.067)+phase);
-      const x = THREE.MathUtils.lerp(Math.cos(phase)*homeRadius,Math.cos(angle)*(orbitRadius+.42*drift),progress);
-      const z = THREE.MathUtils.lerp(Math.sin(phase)*homeRadius,Math.sin(angle)*orbitRadius*(.68+index%5*.14),progress);
+      const x = THREE.MathUtils.lerp(Math.cos(phase)*homeRadius,Math.cos(angle)*(orbitRadius+.42*drift),progress) + Math.sin(phase)*arc*.76;
+      const z = THREE.MathUtils.lerp(Math.sin(phase)*homeRadius,Math.sin(angle)*orbitRadius*(.68+index%5*.14),progress) - Math.cos(phase)*arc*.76;
       const lift = (.8+(index*11%19)*.39+drift*.48)*progress+arc;
       transform.position.set(x, height*.5+.025+lift, z);
       const spin = time*(.27+index%8*.09);
@@ -130,11 +210,16 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
   }
 
   return {
-    draw(time, amount, flash) {
+    draw(time, amount, flash, relight, settled) {
       garland.rotation.y = amount * .42 + .075*Math.sin(time*.38);
       garland.scale.x = garland.scale.z = 1 + amount * .12;
       garland.children[1].material.opacity = .24+.07*Math.sin(time*1.85)+flash*.2;
-      ground.material.opacity = .78 - amount * .22 + flash*.91;
+      garlandMirror.rotation.y=garland.rotation.y;
+      garlandMirror.material.opacity=.034+.08*settled+relight*.05;
+      ground.light.material.opacity = Math.min(.95,.40 + .27*settled + flash*.51+relight*.42);
+      ground.rings.forEach(({ring,opacity},index)=>{
+        ring.material.opacity = opacity*(.49+.51*settled)+relight*(.34-index*.037);
+      });
       drawGifts(time, amount);
       for (let index = 0; index < ballCount; index++) {
         const height = .05 + (index * 23 % ballCount) / ballCount * .88;
@@ -148,6 +233,19 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
         balls.setMatrixAt(index, transform.matrix);
       }
       balls.instanceMatrix.needsUpdate = true;
+      for(let index=0;index<starCount;index++){
+        const phase=index*goldenAngle;
+        const progress=THREE.MathUtils.smoothstep(amount,.04+index%4*.035,.87+index%4*.036);
+        const height=.13+(index*13%starCount)/starCount*.8;
+        const angle=phase+progress*.84*Math.sin(time*(.21+index%4*.08)+phase);
+        const radius=radiusAt(height)+.22+progress*(.7+index%7*.43);
+        transform.position.set(Math.cos(angle)*radius,baseY+treeHeight*height+progress*Math.sin(phase+time*.46)*1.3,Math.sin(angle)*radius);
+        transform.rotation.set(progress*Math.sin(time*.62+phase),angle,time*(.34+index%6*.06)+phase);
+        transform.scale.setScalar(.045+index%5*.015+progress*.042);
+        transform.updateMatrix();
+        stars.setMatrixAt(index,transform.matrix);
+      }
+      stars.instanceMatrix.needsUpdate=true;
     },
   };
 }
