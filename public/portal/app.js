@@ -1,9 +1,34 @@
 const labels={repos:['OPEN SOURCE','本周开源项目','GitHub 官方周趋势 · AI 相关优先'],news:['AI INTELLIGENCE','AI 资讯','来自 AI 研究与科技媒体'],markets:['MARKET PULSE','市场观察','全球关键指数 · 近三个月收盘数据']};
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
 const markdownParser=typeof window.markdownit==='function'?window.markdownit({html:false,linkify:false,breaks:true}):null;
-function markdown(text,cls){const node=el('div',`markdown ${cls}`);if(!markdownParser||!window.DOMPurify){node.textContent=text;return node}const clean=window.DOMPurify.sanitize(markdownParser.render(text),{ALLOWED_TAGS:['p','br','h1','h2','h3','h4','h5','h6','ul','ol','li','strong','em','s','blockquote','pre','code','a','hr','table','thead','tbody','tr','th','td'],ALLOWED_ATTR:['href','title','start'],RETURN_DOM_FRAGMENT:true});node.append(clean);for(const link of node.querySelectorAll('a[href]')){link.target='_blank';link.rel='noopener noreferrer'}return node}
+function markdown(text, cls) {
+  const node = el('div', `markdown ${cls}`);
+  if (!markdownParser || !window.DOMPurify) {
+    node.textContent = text;
+    return node;
+  }
+  const clean = window.DOMPurify.sanitize(markdownParser.render(text), {
+    ALLOWED_TAGS: ['p','br','h1','h2','h3','h4','h5','h6','ul','ol','li','strong','em','s','blockquote','pre','code','a','hr','table','thead','tbody','tr','th','td'],
+    ALLOWED_ATTR: ['href','title','start'],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+    RETURN_DOM_FRAGMENT: true,
+  });
+  for (const link of clean.querySelectorAll('a[href]')) {
+    const safe = safeLink(link.getAttribute('href'));
+    if (!safe) {
+      link.removeAttribute('href');
+      continue;
+    }
+    link.href = safe;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  }
+  node.append(clean);
+  return node;
+}
 const svg=(tag,attrs={})=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
-function safeLink(url){try{const u=new URL(url);return ['http:','https:'].includes(u.protocol)?u.href:null}catch{return null}}
+function safeLink(url){try{const u=new URL(url);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null}catch{return null}}
 function chart(item,small=false){
  const points=(item.history||[]).filter(p=>Number.isFinite(p.value)&&Number.isFinite(p.time));
  if(points.length<2)return el('span',small?'spark-empty':'empty','历史数据暂不可用');

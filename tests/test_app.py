@@ -85,14 +85,35 @@ class AppTests(unittest.TestCase):
             (root / 'public' / 'vendor').mkdir(parents=True)
             (root / 'public' / 'vendor' / 'markdown-it.min.js').write_text('test-parser', encoding='utf-8')
             (root / 'private.txt').write_text('private', encoding='utf-8')
-            state = {'model_catalog': [{'models': ['hidden-model']}], 'sections': {'repos': {'summary': {'text': 'summary', 'model': 'hidden-model', 'provider': 'hidden-provider'}}}}
+            state = {'model_catalog': [{'models': ['hidden-model']}], 'sections': {'repos': {
+                'summary': {'text': 'summary', 'model': 'hidden-model', 'provider': 'hidden-provider'},
+                'error': 'internal collector detail',
+            }}}
             with patch.object(main, 'ROOT', root), patch.object(main, 'load_state', return_value=state):
                 server = main.ThreadingHTTPServer(('127.0.0.1', 0), main.Handler)
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 base = 'http://127.0.0.1:' + str(server.server_port)
                 try:
-                    self.assertEqual(urllib.request.urlopen(base + '/').read(), b'portal')
+                    with urllib.request.urlopen(base + '/') as response:
+                        self.assertEqual(response.read(), b'portal')
+                        csp = response.headers['Content-Security-Policy']
+                        self.assertIn("script-src 'self'", csp)
+                        self.assertIn("script-src-attr 'none'", csp)
+                        self.assertIn("form-action 'none'", csp)
+                        self.assertIn("frame-ancestors 'none'", csp)
+                    for method in ('POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'):
+                        request = urllib.request.Request(base + '/api/data', method=method)
+                        with self.assertRaises(HTTPError) as caught:
+                            urllib.request.urlopen(request)
+                        self.assertEqual(caught.exception.code, 405)
+                        with caught.exception as response:
+                            self.assertEqual(response.headers['Allow'], 'GET, HEAD')
+                    request = urllib.request.Request(base + '/', data=b'health check', method='GET')
+                    with self.assertRaises(HTTPError) as caught:
+                        urllib.request.urlopen(request)
+                    self.assertEqual(caught.exception.code, 413)
+                    caught.exception.close()
                     self.assertEqual(urllib.request.urlopen(base + '/confession/').read(), b'confession')
                     for legacy in ('/demo', '/demo/', '/confession'):
                         with urllib.request.urlopen(base + legacy + '?scene=1') as response:
@@ -118,6 +139,7 @@ class AppTests(unittest.TestCase):
                     result = json.load(urllib.request.urlopen(base + '/api/data'))
                     self.assertNotIn('model_catalog', result)
                     self.assertEqual(result['sections']['repos']['summary'], {'text': 'summary'})
+                    self.assertEqual(result['sections']['repos']['error'], '暂时无法更新')
                 finally:
                     server.shutdown()
                     server.server_close()
