@@ -70,12 +70,12 @@ class AppTests(unittest.TestCase):
         self.assertEqual([x['models'] for x in catalog], [['a'], ['b']])
         self.assertEqual(len(usable), 2)
 
-    def test_http_demo_ranges_and_public_data(self):
+    def test_http_experiment_routes_ranges_and_public_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             confession = root / 'experiment-scen' / 'confession-web'
             (confession / 'assets').mkdir(parents=True)
-            (confession / 'index.html').write_text('demo', encoding='utf-8')
+            (confession / 'index.html').write_text('confession', encoding='utf-8')
             (confession / 'assets' / 'audio.mp3').write_bytes(b'0123456789')
             christmas = root / 'experiment-scen' / 'christmas'
             christmas.mkdir()
@@ -93,7 +93,14 @@ class AppTests(unittest.TestCase):
                 base = 'http://127.0.0.1:' + str(server.server_port)
                 try:
                     self.assertEqual(urllib.request.urlopen(base + '/').read(), b'portal')
-                    self.assertEqual(urllib.request.urlopen(base + '/demo/').read(), b'demo')
+                    self.assertEqual(urllib.request.urlopen(base + '/confession/').read(), b'confession')
+                    for legacy in ('/demo', '/demo/', '/confession'):
+                        with urllib.request.urlopen(base + legacy + '?scene=1') as response:
+                            self.assertEqual(response.url, base + '/confession/?scene=1')
+                            self.assertEqual(response.read(), b'confession')
+                    with urllib.request.urlopen(base + '/demo/assets/audio.mp3') as response:
+                        self.assertEqual(response.url, base + '/confession/assets/audio.mp3')
+                        self.assertEqual(response.read(), b'0123456789')
                     self.assertEqual(urllib.request.urlopen(base + '/assets/audio.mp3').read(), b'0123456789')
                     with urllib.request.urlopen(base + '/christmas?scene=tree') as response:
                         self.assertEqual(response.url, base + '/christmas/?scene=tree')
@@ -101,12 +108,12 @@ class AppTests(unittest.TestCase):
                     with urllib.request.urlopen(base + '/vendor/markdown-it.min.js') as response:
                         self.assertEqual(response.read(), b'test-parser')
                         self.assertIn('javascript', response.headers['Content-Type'])
-                    request = urllib.request.Request(base + '/demo/assets/audio.mp3', headers={'Range': 'bytes=2-5'})
+                    request = urllib.request.Request(base + '/confession/assets/audio.mp3', headers={'Range': 'bytes=2-5'})
                     with urllib.request.urlopen(request) as response:
                         self.assertEqual(response.status, 206)
                         self.assertEqual(response.read(), b'2345')
                     with self.assertRaises(urllib.error.HTTPError) as caught:
-                        urllib.request.urlopen(base + '/demo/%2e%2e/private.txt')
+                        urllib.request.urlopen(base + '/confession/%2e%2e/private.txt')
                     self.assertEqual(caught.exception.code, 404)
                     result = json.load(urllib.request.urlopen(base + '/api/data'))
                     self.assertNotIn('model_catalog', result)
