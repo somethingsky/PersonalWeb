@@ -8,11 +8,15 @@ services:
     environment:
       BIND_HOST: 127.0.0.1
       PORT: ${PORT:-8080}
-      UPDATE_HOURS: ${UPDATE_HOURS:-6}
+      REPOS_HOURS: ${REPOS_HOURS:-168}
+      NEWS_HOURS: ${NEWS_HOURS:-24}
+      MARKETS_HOURS: ${MARKETS_HOURS:-168}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       - personalweb-data:/data
       - ${AI_CONFIG_FILE:-./config.json}:/run/secrets/ai-config.json:ro
+      # Third-party soundtrack, kept out of the image and mounted from the host.
+      - ${SOUNDTRACK_DIR:-./soundtrack}:/app/public/portal/audio:ro
     security_opt:
       - no-new-privileges:true
     cap_drop:

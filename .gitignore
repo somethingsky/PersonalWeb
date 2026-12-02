@@ -4,3 +4,7 @@ data/
 __pycache__/
 *.pyc
 DEPLOYMENT.md
+
+# Personal soundtrack. Kept on the workstation and mounted into the container on
+# the VPS instead of being published, because the tracks are third-party music.
+public/portal/audio/
