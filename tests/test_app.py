@@ -122,8 +122,20 @@ class AppTests(unittest.TestCase):
         empty_markets = {'updated_at': main.timestamp(), 'failures': 0,
                          'items': [{'title': '沪深300', 'description': '数据暂不可用', 'change': None}]}
         self.assertTrue(main.due('markets', empty_markets, main.time.time()))
-        good_markets = {'updated_at': main.timestamp(), 'failures': 0,
-                        'items': [{'title': '沪深300', 'change': 1.2, 'history': [{'time': 1, 'value': 2}]}]}
+        # Two healthy indices out of seven is still a broken snapshot.
+        mostly_broken = {'updated_at': main.timestamp(), 'failures': 0, 'items': [
+            {'title': '沪深300', 'change': None},
+            {'title': '创业板', 'change': None},
+            {'title': '科创50', 'change': None},
+            {'title': '恒生科技', 'change': None},
+            {'title': '中概互联50', 'change': None},
+            {'title': '标普500', 'change': 1.2, 'history': [{'time': 1, 'value': 2}]},
+            {'title': '纳斯达克100', 'change': -0.8, 'history': [{'time': 1, 'value': 3}]},
+        ]}
+        self.assertTrue(main.due('markets', mostly_broken, main.time.time()))
+        good_markets = {'updated_at': main.timestamp(), 'failures': 0, 'items': [
+            {'title': f'idx{i}', 'change': 1.2, 'history': [{'time': 1, 'value': 2}]} for i in range(7)
+        ]}
         self.assertFalse(main.due('markets', good_markets, main.time.time()))
 
     def test_repeated_failures_back_off_exponentially(self):
