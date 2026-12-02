@@ -19,7 +19,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get('DATA_DIR', ROOT / 'data'))
 CONFIG = Path(os.environ.get('AI_CONFIG', ROOT / 'config.json'))
-INTERVAL = int(os.environ.get('UPDATE_HOURS', '6')) * 3600
 HEADERS = {'User-Agent': 'PersonalWeb/1.0', 'Accept': 'application/json'}
 lock = threading.Lock()
 cooldown = {}
@@ -159,8 +158,106 @@ def news():
     return sorted(items, key=news_date, reverse=True)[:24]
 
 
-MARKETS = [('沪深300', '000300.SS'), ('创业板', '399006.SZ'), ('科创50', '000688.SS'), ('恒生科技', 'HSTECH.HK'), ('中概互联50', 'H30533.SS'), ('标普500', '%5EGSPC'), ('纳斯达克100', '%5ENDX')]
+# Each index lists its sources in preference order. Overseas hosts such as
+# push2his.eastmoney.com drop connections from some VPS networks, so a single
+# provider is never trusted: the next one is tried before a figure is given up.
+MARKETS = (
+    {'name': '沪深300', 'zone': 'CN', 'sources': (
+        ('腾讯行情', 'tencent', 'sh000300', 'https://gu.qq.com/sh000300'),
+        ('中证指数', 'csindex', '000300', 'https://www.csindex.com.cn/#/indices/family/detail?indexCode=000300'),
+        ('新浪财经', 'sina', 'sh000300', 'https://finance.sina.com.cn/realstock/company/sh000300/nc.shtml'),
+        ('东方财富', 'eastmoney', '沪深300', 'https://quote.eastmoney.com/unify/r/1.000300'),
+    )},
+    {'name': '创业板', 'zone': 'CN', 'sources': (
+        ('腾讯行情', 'tencent', 'sz399006', 'https://gu.qq.com/sz399006'),
+        ('新浪财经', 'sina', 'sz399006', 'https://finance.sina.com.cn/realstock/company/sz399006/nc.shtml'),
+        ('东方财富', 'eastmoney', '创业板', 'https://quote.eastmoney.com/unify/r/0.399006'),
+    )},
+    {'name': '科创50', 'zone': 'CN', 'sources': (
+        ('腾讯行情', 'tencent', 'sh000688', 'https://gu.qq.com/sh000688'),
+        ('中证指数', 'csindex', '000688', 'https://www.csindex.com.cn/#/indices/family/detail?indexCode=000688'),
+        ('新浪财经', 'sina', 'sh000688', 'https://finance.sina.com.cn/realstock/company/sh000688/nc.shtml'),
+        ('东方财富', 'eastmoney', '科创50', 'https://quote.eastmoney.com/unify/r/1.000688'),
+    )},
+    {'name': '恒生科技', 'zone': 'HK', 'sources': (
+        ('腾讯行情', 'tencent', 'hkHSTECH', 'https://gu.qq.com/hkHSTECH'),
+        ('东方财富', 'eastmoney', '恒生科技', 'https://quote.eastmoney.com/unify/r/124.HSTECH'),
+    )},
+    {'name': '中概互联50', 'zone': 'CN', 'sources': (
+        ('中证指数', 'csindex', 'H30533', 'https://www.csindex.com.cn/#/indices/family/detail?indexCode=H30533'),
+        ('东方财富', 'eastmoney', '中概互联50', 'https://quote.eastmoney.com/unify/r/2.H30533'),
+    )},
+    {'name': '标普500', 'zone': 'US', 'sources': (
+        ('腾讯行情', 'tencent', 'us.INX', 'https://gu.qq.com/us.INX'),
+        ('Yahoo Finance', 'yahoo', '%5EGSPC', 'https://finance.yahoo.com/quote/%5EGSPC'),
+    )},
+    {'name': '纳斯达克100', 'zone': 'US', 'sources': (
+        ('腾讯行情', 'tencent', 'us.NDX', 'https://gu.qq.com/us.NDX'),
+        ('Yahoo Finance', 'yahoo', '%5ENDX', 'https://finance.yahoo.com/quote/%5ENDX'),
+    )},
+)
 EASTMONEY = {'沪深300': ('1.000300','沪深300'), '创业板': ('0.399006','创业板指'), '科创50': ('1.000688','科创50'), '恒生科技': ('124.HSTECH','恒生科技指数'), '中概互联50': ('2.H30533','中国互联网50')}
+MARKET_ZONE_HOURS = {'CN': 8, 'HK': 8, 'US': 0}
+
+
+def trade_time(date, hours):
+    """Midnight of the trading date in the exchange time zone, in epoch seconds."""
+    try:
+        parsed = dt.datetime.strptime(date, '%Y-%m-%d')
+    except (TypeError, ValueError):
+        return None
+    return int(parsed.replace(tzinfo=dt.timezone(dt.timedelta(hours=hours))).timestamp())
+
+
+def tencent_history(symbol):
+    path = 'usfqkline' if symbol.startswith('us.') else 'fqkline'
+    params = urllib.parse.urlencode({'param': f'{symbol},day,,,120,qfq'})
+    data = json.loads(fetch('https://web.ifzq.gtimg.cn/appstock/app/' + path + '/get?' + params)).get('data') or {}
+    points = []
+    for row in (data.get(symbol) or {}).get('day') or []:
+        if not isinstance(row, list) or len(row) < 3:
+            continue
+        try:
+            points.append({'date': row[0], 'value': float(row[2])})
+        except (TypeError, ValueError):
+            continue
+    return points
+
+
+def csindex_history(code):
+    zone = dt.timezone(dt.timedelta(hours=8))
+    end = dt.datetime.now(zone).date()
+    params = urllib.parse.urlencode({'indexCode': code, 'startDate': (end - dt.timedelta(days=110)).strftime('%Y%m%d'), 'endDate': end.strftime('%Y%m%d')})
+    rows = json.loads(fetch('https://www.csindex.com.cn/csindex-home/perf/index-perf?' + params)).get('data') or []
+    points = []
+    for row in rows:
+        if str(row.get('indexCode')) != code:
+            raise ValueError('指数代码不匹配')
+        date, value = str(row.get('tradeDate') or ''), row.get('close')
+        if len(date) != 8 or not isinstance(value, (int, float)):
+            continue
+        points.append({'date': f'{date[:4]}-{date[4:6]}-{date[6:]}', 'value': float(value)})
+    return points
+
+
+def sina_history(symbol):
+    params = urllib.parse.urlencode({'symbol': symbol, 'scale': '240', 'ma': '5', 'datalen': '70'})
+    rows = json.loads(fetch('https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData?' + params, {'Accept': '*/*'}))
+    if not isinstance(rows, list):
+        raise ValueError('行情返回格式异常')
+    points = []
+    for row in rows:
+        try:
+            points.append({'date': row['day'], 'value': float(row['close'])})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return points
+
+
+def yahoo_history(symbol):
+    obj = json.loads(fetch(f'https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=3mo&interval=1d'))['chart']['result'][0]
+    return [{'date': dt.datetime.fromtimestamp(t, dt.timezone.utc).date().isoformat(), 'value': v}
+            for t, v in zip(obj.get('timestamp', []), obj['indicators']['quote'][0]['close']) if v is not None]
 
 
 def eastmoney_history(name):
@@ -168,33 +265,74 @@ def eastmoney_history(name):
     params=urllib.parse.urlencode({'secid':secid,'fields1':'f1,f2,f3,f4,f5,f6','fields2':'f51,f53','klt':101,'fqt':0,'end':'20500101','lmt':70})
     data=json.loads(fetch('https://push2his.eastmoney.com/api/qt/stock/kline/get?'+params)).get('data') or {}
     if data.get('name')!=expected: raise ValueError('指数代码不匹配')
-    zone=dt.timezone(dt.timedelta(hours=8)); points=[]
+    points=[]
     for line in data.get('klines',[]):
         date,value=line.split(',')[:2]
-        points.append({'time':int(dt.datetime.strptime(date,'%Y-%m-%d').replace(tzinfo=zone).timestamp()),'date':date,'value':float(value)})
+        points.append({'date':date,'value':float(value)})
     return points
 
 
-def markets():
-    items = []
-    for name, symbol in MARKETS:
-        try:
-            if name in EASTMONEY:
-                points=eastmoney_history(name); source='东方财富'
-                url='https://quote.eastmoney.com/unify/r/'+EASTMONEY[name][0]
-            else:
-                obj = json.loads(fetch(f'https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=3mo&interval=1d'))['chart']['result'][0]
-                points = [{'time': t, 'date':dt.datetime.fromtimestamp(t,dt.timezone.utc).date().isoformat(), 'value': v} for t,v in zip(obj.get('timestamp',[]),obj['indicators']['quote'][0]['close']) if v is not None]
-                source='Yahoo Finance'; url='https://finance.yahoo.com/quote/'+symbol
+HISTORY_SOURCES = {'tencent': tencent_history, 'csindex': csindex_history, 'sina': sina_history, 'yahoo': yahoo_history, 'eastmoney': eastmoney_history}
+
+
+def market_digest(items):
+    live = [item for item in items if item.get('change') is not None]
+    if not live:
+        return '行情数据暂时无法获取，页面会保留上一次成功采集的收盘数据。'
+    up = sum(1 for item in live if item['change'] > 0)
+    down = sum(1 for item in live if item['change'] < 0)
+    best, worst = max(live, key=lambda item: item['change']), min(live, key=lambda item: item['change'])
+    stale = sum(1 for item in items if item.get('stale'))
+    sources = sorted({item.get('source') for item in live if item.get('source')})
+    text = f'{len(live)} 个指数中 {up} 个上涨、{down} 个下跌；领涨 {best["title"]} {best["change"]:+.2f}%，领跌 {worst["title"]} {worst["change"]:+.2f}%。'
+    text += '涨跌幅按最近两个可交易日收盘价计算，各市场交易日与更新时间不同'
+    if sources:
+        text += '，数据来自' + '、'.join(sources)
+    text += '。'
+    if stale:
+        text += f'其中 {stale} 个指数本轮采集失败，已显示上次成功获取的收盘数据。'
+    return text
+
+
+def markets(previous=None):
+    previous = previous or {}
+    items, failures, fresh = [], [], 0
+    for entry in MARKETS:
+        name, hours = entry['name'], MARKET_ZONE_HOURS[entry['zone']]
+        points, source, url = [], None, None
+        for label, kind, argument, link in entry['sources']:
+            try:
+                rows = HISTORY_SOURCES[kind](argument)
+            except Exception as exc:
+                failures.append(f'{name}/{label}: {type(exc).__name__}')
+                continue
+            converted = []
+            for row in rows:
+                stamp = trade_time(row.get('date'), hours)
+                if stamp is not None and isinstance(row.get('value'), (int, float)):
+                    converted.append({'time': stamp, 'date': row['date'], 'value': float(row['value'])})
+            if len(converted) >= 2:
+                # Keep roughly three months so the label and the chart agree.
+                points, source, url = converted[-66:], label, link
+                break
+        if points:
             closes = [x['value'] for x in points]
-            current = closes[-1]
-            previous = closes[-2] if len(closes) > 1 else None
-            change = (current / previous - 1) * 100 if previous else None
-            items.append({'title': name, 'description': f'{current:,.2f}', 'meta': f'{change:+.2f}%' if change is not None else '涨跌幅不可用', 'change': change, 'time': points[-1]['time'], 'history': points, 'source':source, 'url':url})
-        except Exception:
+            current, last_close = closes[-1], closes[-2]
+            change = (current / last_close - 1) * 100 if last_close else None
+            items.append({'title': name, 'description': f'{current:,.2f}', 'meta': f'{change:+.2f}%' if change is not None else '涨跌幅不可用', 'change': change, 'time': points[-1]['time'], 'as_of': points[-1]['date'], 'history': points, 'source': source, 'url': url})
+            fresh += 1
+            continue
+        old = previous.get(name)
+        if old and old.get('history'):
+            # Keep the previous snapshot visible instead of blanking the card,
+            # and mark it so the page can label it as cached data.
+            carried = dict(old)
+            carried['stale'] = True
+            items.append(carried)
+        else:
             items.append({'title': name, 'description': '数据暂不可用', 'meta': '请稍后重试', 'change': None})
-    if all(x['change'] is None for x in items):
-        raise RuntimeError('所有行情源均不可用')
+    if not fresh:
+        raise RuntimeError('行情源均不可用：' + '；'.join(failures[:4]))
     return items
 
 
@@ -251,70 +389,138 @@ def summarize(label, items, available, instruction=None):
     return {'text': 'AI 摘要暂不可用，请查看原始数据。', 'status': '; '.join(errors) or '未配置 AI 接口'}
 
 
-def update():
+def refresh_section(key, state=None):
+    """Collect one section and merge it into the persisted snapshot.
+
+    Sections are refreshed independently so a weekly GitHub scrape never causes
+    extra requests to the market and news endpoints.
+    """
     if not lock.acquire(blocking=False):
-        return
+        return False
     try:
-        state = load_state()
-        old_sections=state.get('sections',{})
-        cached={key:{i.get('url'):i for i in old_sections.get(key,{}).get('items',[]) if i.get('url')} for key in ('repos','news')}
-        state['model_catalog'], available = discover_models()
-        sections = [('repos', 'GitHub AI 项目', repositories), ('news', 'AI 资讯', news), ('markets', '市场指数', markets)]
-        successful = []
-        for key, label, collector in sections:
-            try:
-                items = collector()
-                if key in cached:
-                    for item in items:
-                        previous=cached[key].get(item.get('url'),{})
-                        try: fresh=dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(previous.get('analysis_at','')) < dt.timedelta(days=2)
-                        except (ValueError,TypeError): fresh=False
-                        if fresh and previous.get('analysis') and previous.get('description')==item.get('description'):
-                            item['analysis']=previous['analysis']; item['analysis_source']=previous.get('analysis_source',''); item['analysis_at']=previous.get('analysis_at')
-                state['sections'][key] = {'items': items, 'summary': {'text': '正在生成摘要…'}, 'updated_at': timestamp(), 'error': None}
-                save_state(state)
-                successful.append((key, label, items))
-            except Exception as exc:
-                section = state['sections'].setdefault(key, {'items': [], 'updated_at': None})
-                section['error'] = type(exc).__name__ + ': ' + str(exc)[:180]
-                logging.warning('%s update failed: %s', key, type(exc).__name__)
+        state = state if state is not None else load_state()
+        old = state.get('sections', {}).get(key) or {}
+        cached = {i.get('url'): i for i in old.get('items', []) if i.get('url')} if key in ('repos', 'news') else {}
+        collectors = {
+            'repos': (repositories, 'GitHub AI 项目'),
+            'news': (news, 'AI 资讯'),
+            'markets': (lambda: markets({i.get('title'): i for i in old.get('items', []) if i.get('title')}), '市场指数'),
+        }
+        collector, label = collectors[key]
+        try:
+            items = collector()
+        except Exception as exc:
+            section = state.setdefault('sections', {}).setdefault(key, {'items': [], 'updated_at': None})
+            section['error'] = type(exc).__name__ + ': ' + str(exc)[:180]
+            section['attempted_at'] = timestamp()
+            section['failures'] = int(section.get('failures') or 0) + 1
             save_state(state)
+            logging.warning('%s update failed (%s): %s', key, section['failures'], type(exc).__name__)
+            return False
+
+        for item in items:
+            previous = cached.get(item.get('url'), {})
+            try:
+                fresh = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(previous.get('analysis_at', '')) < dt.timedelta(days=2)
+            except (ValueError, TypeError):
+                fresh = False
+            if fresh and previous.get('analysis') and previous.get('description') == item.get('description'):
+                item['analysis'] = previous['analysis']
+                item['analysis_source'] = previous.get('analysis_source', '')
+                item['analysis_at'] = previous.get('analysis_at')
+
+        overview = {
+            'repos': f'本次收录 GitHub 官方周趋势 {len(items)} 个项目，AI 相关项目优先展示；点击项目查看分析与官方排名。',
+            'news': '资讯按发布时间排序，点击标题查看基于来源正文的 AI 摘要。',
+            'markets': market_digest(items),
+        }
+        section = state.setdefault('sections', {}).setdefault(key, {})
+        section.update({'items': items, 'summary': {'text': overview[key]}, 'updated_at': timestamp(), 'attempted_at': timestamp(), 'error': None, 'failures': 0})
         state['updated_at'] = timestamp()
         save_state(state)
-        for key, label, items in successful:
-            overview={'repos':f'本次收录 GitHub 官方周趋势 {len(items)} 个项目，AI 相关项目优先展示；点击项目查看分析与官方排名。', 'news':'资讯按发布时间排序，点击标题查看基于来源正文的 AI 摘要。', 'markets':'涨跌幅按最近两个可用交易日的收盘价计算；各市场的更新时间和交易日不同。'}
-            state['sections'][key]['summary'] = {'text':overview[key]}
-            save_state(state)
-            if key not in ('repos','news'): continue
-            budget=8
-            for item in items:
-                if item.get('analysis') or budget<=0: continue
-                source = readme(item) if key=='repos' else article_text(item)
-                if not source:
-                    item['analysis_source']='正文不可用' if key=='news' else 'README 不可用'
-                    continue
-                budget-=1
-                instruction = ('请用简体中文，结合 README 分三点分析：项目做什么、如何开始使用、适合谁及实际帮助。只使用材料中的事实，安装命令不明确时说明未提供，简洁准确。' if key=='repos' else '请用简体中文总结文章核心事实、背景及其对 AI 领域的意义；区分事实与推断，不编造，避免复制原文，简洁准确。')
-                result=summarize(label,[{'title':item['title'],'description':item['description'],'source_text':source}],available,instruction)
-                if result.get('model'):
-                    item['analysis']=result['text']; item['analysis_source']='README' if key=='repos' else '来源正文'; item['analysis_at']=timestamp()
-                else:
-                    item['analysis_source']='AI 分析暂不可用'
-                    save_state(state)
-                    break
-                save_state(state)
-            save_state(state)
     finally:
         lock.release()
+
+    if key in ('repos', 'news'):
+        analyze(key, label)
+    return True
+
+
+def analyze(key, label):
+    """Attach AI analysis to newly collected items, one API call at a time."""
+    state = load_state()
+    section = state.get('sections', {}).get(key) or {}
+    items = section.get('items') or []
+    state['model_catalog'], available = discover_models()
+    changed = False
+    budget = 8
+    for item in items:
+        if item.get('analysis') or budget <= 0:
+            continue
+        source = readme(item) if key == 'repos' else article_text(item)
+        if not source:
+            item['analysis_source'] = '正文不可用' if key == 'news' else 'README 不可用'
+            changed = True
+            continue
+        budget -= 1
+        instruction = ('请用简体中文，结合 README 分三点分析：项目做什么、如何开始使用、适合谁及实际帮助。只使用材料中的事实，安装命令不明确时说明未提供，简洁准确。' if key == 'repos' else '请用简体中文总结文章核心事实、背景及其对 AI 领域的意义；区分事实与推断，不编造，避免复制原文，简洁准确。')
+        result = summarize(label, [{'title': item['title'], 'description': item['description'], 'source_text': source}], available, instruction)
+        if result.get('model'):
+            item['analysis'] = result['text']
+            item['analysis_source'] = 'README' if key == 'repos' else '来源正文'
+            item['analysis_at'] = timestamp()
+        else:
+            item['analysis_source'] = 'AI 分析暂不可用'
+            changed = True
+            break
+        changed = True
+        save_state(state)
+    if changed:
+        save_state(state)
+
+
+# Refresh cadence per section, in seconds. GitHub trending is a weekly list and
+# the indices only need a daily close, so both are polled rarely on purpose.
+INTERVALS = {
+    'repos': int(os.environ.get('REPOS_HOURS', '168')) * 3600,
+    'news': int(os.environ.get('NEWS_HOURS', '24')) * 3600,
+    'markets': int(os.environ.get('MARKETS_HOURS', '168')) * 3600,
+}
+# After repeated failures back off exponentially so a blocked or offline source
+# is not hammered. Capped at 7 days.
+MAX_BACKOFF = 7 * 24 * 3600
+# Minimum spacing between consecutive outbound collections, to avoid bursts.
+REQUEST_GAP = 15
+
+
+def due(key, section, now):
+    attempted = section.get('attempted_at') or section.get('updated_at')
+    if not attempted:
+        return True
+    try:
+        last = dt.datetime.fromisoformat(attempted).timestamp()
+    except (ValueError, TypeError):
+        return True
+    wait = INTERVALS[key]
+    failures = int(section.get('failures') or 0)
+    if failures:
+        wait = min(MAX_BACKOFF, wait * (2 ** min(failures, 5)))
+    return now - last >= wait
 
 
 def scheduler():
     while True:
         try:
-            update()
+            state = load_state()
+            for key in ('repos', 'news', 'markets'):
+                section = state.get('sections', {}).get(key) or {}
+                if not due(key, section, time.time()):
+                    continue
+                refresh_section(key)
+                time.sleep(REQUEST_GAP)
         except Exception:
             logging.exception('Update failed')
-        time.sleep(max(INTERVAL, 300))
+        time.sleep(600)
 
 
 STATIC_MOUNTS = (

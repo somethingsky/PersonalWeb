@@ -28,6 +28,47 @@ class AppTests(unittest.TestCase):
         with patch.object(main,'fetch',return_value=json.dumps(response).encode()), self.assertRaises(ValueError):
             main.eastmoney_history('沪深300')
 
+    def test_tencent_history_reads_daily_closes(self):
+        response={'data':{'sh000300':{'day':[['2026-12-01','4075.400','4082.270'],['2026-12-02','4080.880','4076.090']]}}}
+        with patch.object(main,'fetch',return_value=json.dumps(response).encode()):
+            points=main.tencent_history('sh000300')
+        self.assertEqual([p['value'] for p in points],[4082.27,4076.09])
+        self.assertEqual(points[-1]['date'],'2026-12-02')
+
+    def test_csindex_history_normalises_dates_and_rejects_other_indices(self):
+        response={'data':[{'indexCode':'H30533','tradeDate':'20261201','close':5640.42},{'indexCode':'H30533','tradeDate':'20261202','close':5586.29}]}
+        with patch.object(main,'fetch',return_value=json.dumps(response).encode()):
+            points=main.csindex_history('H30533')
+        self.assertEqual(points[-1],{'date':'2026-12-02','value':5586.29})
+        response['data'][0]['indexCode']='000300'
+        with patch.object(main,'fetch',return_value=json.dumps(response).encode()), self.assertRaises(ValueError):
+            main.csindex_history('H30533')
+
+    def test_markets_fall_back_to_next_source_and_keep_previous_snapshot(self):
+        def fake_csindex(code):
+            if code != '000300':
+                raise ValueError('指数代码不匹配')
+            return [{'date':'2026-12-01','value':4100.0},{'date':'2026-12-02','value':4138.1}]
+        def blocked(symbol):
+            raise OSError('blocked network')
+        previous={'恒生科技':{'title':'恒生科技','description':'3,540.35','meta':'-1.30%','change':-1.3,
+                            'history':[{'time':1,'date':'2026-12-01','value':3587.07},{'time':2,'date':'2026-12-02','value':3540.35}]}}
+        sources={'tencent':blocked,'csindex':fake_csindex,'sina':blocked,'yahoo':blocked,'eastmoney':blocked}
+        with patch.dict(main.HISTORY_SOURCES, sources, clear=True):
+            items=main.markets(previous)
+        self.assertEqual(items[0]['description'],'4,138.10')
+        self.assertEqual(items[0]['source'],'中证指数')
+        self.assertAlmostEqual(items[0]['change'],0.9293,places=3)
+        self.assertEqual(items[0]['as_of'],'2026-12-02')
+        self.assertTrue(items[3]['stale'])
+        self.assertEqual(items[3]['description'],'3,540.35')
+        self.assertIsNone(items[1]['change'])
+
+    def test_markets_raise_when_every_source_fails(self):
+        with patch.object(main,'HISTORY_SOURCES',{}):
+            with self.assertRaises(RuntimeError):
+                main.markets({})
+
     def test_article_host_allowlist(self):
         self.assertEqual(main.article_text({'url':'https://127.0.0.1/private'}),'')
         self.assertEqual(main.article_text({'url':'https://huggingface.co@127.0.0.1/private'}),'')
@@ -56,11 +97,35 @@ class AppTests(unittest.TestCase):
     def test_failed_collection_preserves_old_data(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(main, 'DATA', Path(tmp)), patch.object(main, 'discover_models', return_value=([], [])), patch.object(main, 'repositories', side_effect=RuntimeError('offline')), patch.object(main, 'news', side_effect=RuntimeError('offline')), patch.object(main, 'markets', side_effect=RuntimeError('offline')):
             main.save_state({'sections': {'repos': {'items': [{'title': 'old'}], 'updated_at': 'before'}}})
-            main.update()
+            for key in ('repos', 'news', 'markets'):
+                main.refresh_section(key)
             section = main.load_state()['sections']['repos']
             self.assertEqual(section['items'][0]['title'], 'old')
             self.assertEqual(section['updated_at'], 'before')
             self.assertIn('offline', section['error'])
+            self.assertEqual(section['failures'], 1)
+
+    def test_sections_keep_independent_schedules(self):
+        now = main.time.time()
+        fresh_week = {'updated_at': '2026-01-01T00:00:00+00:00'}
+        self.assertFalse(main.due('repos', fresh_week, main.dt.datetime(2026, 1, 4, tzinfo=main.dt.timezone.utc).timestamp()))
+        self.assertTrue(main.due('repos', fresh_week, main.dt.datetime(2026, 1, 9, tzinfo=main.dt.timezone.utc).timestamp()))
+        self.assertFalse(main.due('news', {'updated_at': '2026-01-04T00:00:00+00:00'}, main.dt.datetime(2026, 1, 4, 12, tzinfo=main.dt.timezone.utc).timestamp()))
+        self.assertTrue(main.due('news', {'updated_at': '2026-01-04T00:00:00+00:00'}, main.dt.datetime(2026, 1, 5, 1, tzinfo=main.dt.timezone.utc).timestamp()))
+        self.assertTrue(main.due('markets', {}, now))
+
+    def test_repeated_failures_back_off_exponentially(self):
+        base = main.dt.datetime(2026, 1, 1, tzinfo=main.dt.timezone.utc).timestamp()
+        section = {'attempted_at': '2026-01-01T00:00:00+00:00', 'failures': 3}
+        # repos interval is 168h; 3 failures grow the wait past that, capped at 7 days.
+        self.assertFalse(main.due('repos', section, base + 6 * 24 * 3600))
+        self.assertTrue(main.due('repos', section, base + 8 * 24 * 3600))
+        capped = {'attempted_at': '2026-01-01T00:00:00+00:00', 'failures': 20}
+        self.assertFalse(main.due('repos', capped, base + 6 * 24 * 3600))
+        self.assertTrue(main.due('repos', capped, base + 8 * 24 * 3600))
+        healthy = {'attempted_at': '2026-01-01T00:00:00+00:00', 'failures': 0}
+        self.assertFalse(main.due('repos', healthy, base + 6 * 24 * 3600))
+        self.assertTrue(main.due('repos', healthy, base + 7.1 * 24 * 3600))
 
     def test_model_catalog_includes_all_providers(self):
         def fake_fetch(url, headers=None, payload=None):

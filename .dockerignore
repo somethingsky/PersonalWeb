@@ -6,3 +6,4 @@ data
 *.pyc
 tests
 DEPLOYMENT.md
+public/portal/audio
