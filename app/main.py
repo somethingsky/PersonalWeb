@@ -497,11 +497,16 @@ def due(key, section, now):
     # A snapshot that carries no usable data must never wait out a full weekly
     # window, otherwise a single bad run leaves the card empty for days.
     items = section.get('items') or []
+    if not items:
+        return True
+    # A single working provider among seven indices still means the section is
+    # broken, so require most of the expected list (or every entry when short).
+    expected = len(MARKETS) if key == 'markets' else len(items)
     if key == 'markets':
-        usable = any(item.get('history') for item in items)
+        usable = sum(1 for item in items if item.get('history'))
     else:
-        usable = bool(items)
-    if not usable:
+        usable = len(items)
+    if usable < max(1, (expected + 1) // 2):
         return True
     attempted = section.get('attempted_at') or section.get('updated_at')
     if not attempted:
