@@ -107,23 +107,35 @@ class AppTests(unittest.TestCase):
 
     def test_sections_keep_independent_schedules(self):
         now = main.time.time()
-        fresh_week = {'updated_at': '2026-01-01T00:00:00+00:00'}
+        filled = [{'title': 'org/repo'}]
+        fresh_week = {'updated_at': '2026-01-01T00:00:00+00:00', 'items': filled}
         self.assertFalse(main.due('repos', fresh_week, main.dt.datetime(2026, 1, 4, tzinfo=main.dt.timezone.utc).timestamp()))
         self.assertTrue(main.due('repos', fresh_week, main.dt.datetime(2026, 1, 9, tzinfo=main.dt.timezone.utc).timestamp()))
-        self.assertFalse(main.due('news', {'updated_at': '2026-01-04T00:00:00+00:00'}, main.dt.datetime(2026, 1, 4, 12, tzinfo=main.dt.timezone.utc).timestamp()))
-        self.assertTrue(main.due('news', {'updated_at': '2026-01-04T00:00:00+00:00'}, main.dt.datetime(2026, 1, 5, 1, tzinfo=main.dt.timezone.utc).timestamp()))
+        news_section = {'updated_at': '2026-01-04T00:00:00+00:00', 'items': [{'title': 'news'}]}
+        self.assertFalse(main.due('news', news_section, main.dt.datetime(2026, 1, 4, 12, tzinfo=main.dt.timezone.utc).timestamp()))
+        self.assertTrue(main.due('news', news_section, main.dt.datetime(2026, 1, 5, 1, tzinfo=main.dt.timezone.utc).timestamp()))
         self.assertTrue(main.due('markets', {}, now))
+
+    def test_empty_snapshot_is_retried_immediately(self):
+        fresh_but_empty = {'updated_at': main.timestamp(), 'items': [], 'failures': 0}
+        self.assertTrue(main.due('repos', fresh_but_empty, main.time.time()))
+        empty_markets = {'updated_at': main.timestamp(), 'failures': 0,
+                         'items': [{'title': '沪深300', 'description': '数据暂不可用', 'change': None}]}
+        self.assertTrue(main.due('markets', empty_markets, main.time.time()))
+        good_markets = {'updated_at': main.timestamp(), 'failures': 0,
+                        'items': [{'title': '沪深300', 'change': 1.2, 'history': [{'time': 1, 'value': 2}]}]}
+        self.assertFalse(main.due('markets', good_markets, main.time.time()))
 
     def test_repeated_failures_back_off_exponentially(self):
         base = main.dt.datetime(2026, 1, 1, tzinfo=main.dt.timezone.utc).timestamp()
-        section = {'attempted_at': '2026-01-01T00:00:00+00:00', 'failures': 3}
+        section = {'attempted_at': '2026-01-01T00:00:00+00:00', 'failures': 3, 'items': [{'title': 'x'}]}
         # repos interval is 168h; 3 failures grow the wait past that, capped at 7 days.
         self.assertFalse(main.due('repos', section, base + 6 * 24 * 3600))
         self.assertTrue(main.due('repos', section, base + 8 * 24 * 3600))
-        capped = {'attempted_at': '2026-01-01T00:00:00+00:00', 'failures': 20}
+        capped = {'attempted_at': '2026-01-01T00:00:00+00:00', 'failures': 20, 'items': [{'title': 'x'}]}
         self.assertFalse(main.due('repos', capped, base + 6 * 24 * 3600))
         self.assertTrue(main.due('repos', capped, base + 8 * 24 * 3600))
-        healthy = {'attempted_at': '2026-01-01T00:00:00+00:00', 'failures': 0}
+        healthy = {'attempted_at': '2026-01-01T00:00:00+00:00', 'failures': 0, 'items': [{'title': 'x'}]}
         self.assertFalse(main.due('repos', healthy, base + 6 * 24 * 3600))
         self.assertTrue(main.due('repos', healthy, base + 7.1 * 24 * 3600))
 

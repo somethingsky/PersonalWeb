@@ -494,6 +494,15 @@ REQUEST_GAP = 15
 
 
 def due(key, section, now):
+    # A snapshot that carries no usable data must never wait out a full weekly
+    # window, otherwise a single bad run leaves the card empty for days.
+    items = section.get('items') or []
+    if key == 'markets':
+        usable = any(item.get('history') for item in items)
+    else:
+        usable = bool(items)
+    if not usable:
+        return True
     attempted = section.get('attempted_at') or section.get('updated_at')
     if not attempted:
         return True
