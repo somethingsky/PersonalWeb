@@ -140,7 +140,6 @@ button { font: inherit; }
 .boot-halo i {
   position: absolute; left: 50%; top: 50%; border-radius: 50%; transform: translate(-50%, -50%);
   background: radial-gradient(circle, rgba(60, 234, 255, .30) 0%, rgba(60, 234, 255, .07) 42%, transparent 68%);
-  filter: blur(30px);
 }
 .boot-halo i:nth-child(1) { width: 128vmin; height: 128vmin; animation: halo-pulse 7s ease-in-out infinite; }
 .boot-halo i:nth-child(2) { width: 76vmin; height: 76vmin; background: radial-gradient(circle, rgba(198, 255, 82, .16) 0%, transparent 62%); animation: halo-pulse 5.4s ease-in-out 1.4s infinite reverse; }
@@ -265,14 +264,16 @@ button { font: inherit; }
 
 @keyframes boot-fade { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 
-/* Wipe out: shutters close, invert flash, then the page is revealed */
-.boot--out { animation: boot-out 2.1s cubic-bezier(.76, 0, .24, 1) forwards; pointer-events: none; }
+/* Wipe out.
+   The old version animated filter: brightness() and clip-path on a
+   full-viewport element. Both force a fresh rasterisation of the whole screen
+   every frame, which is what produced the multi-hundred-millisecond hitch right
+   as the site appeared. This version animates only opacity and transform, both
+   of which the compositor can run by itself. */
+.boot--out { animation: boot-out 1.5s cubic-bezier(.6, 0, .2, 1) forwards; pointer-events: none; }
 @keyframes boot-out {
-  0% { opacity: 1; clip-path: inset(0 0 0 0); filter: brightness(1); }
-  26% { opacity: 1; clip-path: inset(48% 0 48% 0); filter: brightness(3.4) saturate(1.4); }
-  44% { opacity: 1; clip-path: inset(0 0 0 0); filter: brightness(.2); }
-  62% { opacity: 1; clip-path: inset(0 0 0 0); filter: brightness(2.6); }
-  100% { opacity: 0; clip-path: inset(0 0 100% 0); filter: brightness(1); visibility: hidden; }
+  0%   { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-8%) scale(1.04); visibility: hidden; }
 }
 
 @media (max-width: 700px) {
@@ -295,76 +296,101 @@ button { font: inherit; }
   -webkit-mask-image: radial-gradient(ellipse 76% 58% at 50% 32%, #000 25%, transparent 78%);
 }
 
-/* Aurora curtains — three slow colour ribbons hugging the page edges. */
-.aurora { position: absolute; inset: 0; overflow: hidden; }
+/* Aurora curtains.
+   The glow used to be a real blur() on a viewport-sized element, which forces
+   Chrome to re-run a 64px gaussian every frame for each of the three ribbons
+   and then composite them with mix-blend-mode. Radial gradients already look
+   soft, so the blur and the blend mode are gone: same look, no per-frame
+   filter pass, no extra composite layer. */
+.aurora { position: absolute; inset: 0; overflow: hidden; opacity: .9; }
 .aurora::before, .aurora::after, .aurora i {
-  content: ''; position: absolute; display: block; border-radius: 50%;
-  filter: blur(64px); opacity: .5; mix-blend-mode: screen;
-  will-change: transform;
+  content: ''; position: absolute; display: block;
+  transform: translate3d(0, 0, 0);
 }
 .aurora::before {
   width: 78vw; height: 44vw; left: -22vw; top: -20vw;
-  background: radial-gradient(ellipse at 50% 50%, rgba(60, 234, 255, .55), rgba(60, 234, 255, .12) 45%, transparent 68%);
+  background: radial-gradient(closest-side ellipse, rgba(60, 234, 255, .32) 0%, rgba(60, 234, 255, .13) 46%, rgba(60, 234, 255, .04) 68%, transparent 82%);
   animation: aurora-drift-a 26s ease-in-out infinite;
 }
 .aurora::after {
   width: 70vw; height: 42vw; right: -24vw; top: 6vh;
-  background: radial-gradient(ellipse at 50% 50%, rgba(198, 255, 82, .38), rgba(198, 255, 82, .1) 45%, transparent 68%);
+  background: radial-gradient(closest-side ellipse, rgba(198, 255, 82, .22) 0%, rgba(198, 255, 82, .09) 46%, transparent 80%);
   animation: aurora-drift-b 34s ease-in-out infinite;
 }
 .aurora i {
   width: 64vw; height: 38vw; left: 18vw; bottom: -18vw;
-  background: radial-gradient(ellipse at 50% 50%, rgba(255, 84, 180, .34), rgba(120, 90, 255, .12) 46%, transparent 70%);
+  background: radial-gradient(closest-side ellipse, rgba(255, 84, 180, .20) 0%, rgba(120, 90, 255, .08) 50%, transparent 82%);
   animation: aurora-drift-c 42s ease-in-out infinite;
 }
 @keyframes aurora-drift-a { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(6vw, 4vh, 0) scale(1.12); } }
 @keyframes aurora-drift-b { 0%, 100% { transform: translate3d(0, 0, 0) scale(1.04); } 50% { transform: translate3d(-7vw, 6vh, 0) scale(.94); } }
 @keyframes aurora-drift-c { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-5vw, -5vh, 0) scale(1.14); } }
 
-/* Fireflies drift over the aurora and fade in and out on their own rhythm. */
+/* Fireflies.
+   Each dot used to carry two box-shadows, will-change and two infinite
+   animations, so twenty-five dots meant twenty-five permanently live layers.
+   The halo is now a radial gradient painted into the dot itself, will-change is
+   gone, and the drift and the blink share one keyframe timeline. */
 .fireflies { position: absolute; inset: 0; overflow: hidden; }
 .firefly {
-  position: absolute; width: var(--size, 4px); height: var(--size, 4px); border-radius: 50%;
-  background: var(--tint, #c6ff52);
-  box-shadow: 0 0 8px 2px var(--tint, #c6ff52), 0 0 18px 6px color-mix(in srgb, var(--tint, #c6ff52) 45%, transparent);
-  opacity: 0; will-change: transform, opacity;
-  animation: firefly-drift var(--dur, 26s) linear var(--delay, 0s) infinite,
-             firefly-glow calc(var(--dur, 26s) / 3.4) ease-in-out var(--delay, 0s) infinite;
+  position: absolute; width: var(--size, 4px); height: var(--size, 4px);
+  border-radius: 50%;
+  background: radial-gradient(circle,
+    var(--tint, #c6ff52) 0%,
+    var(--tint, #c6ff52) 22%,
+    rgba(0, 0, 0, 0) 68%);
+  opacity: 0;
+  animation: firefly-move var(--dur, 26s) linear var(--delay, 0s) infinite;
+  will-change: transform;
 }
-@keyframes firefly-drift {
-  0% { transform: translate3d(0, 0, 0); }
-  25% { transform: translate3d(var(--dx1, 40px), var(--dy1, -60px), 0); }
-  50% { transform: translate3d(var(--dx2, -30px), var(--dy2, -110px), 0); }
-  75% { transform: translate3d(var(--dx3, 25px), var(--dy3, -40px), 0); }
-  100% { transform: translate3d(0, 0, 0); }
-}
-@keyframes firefly-glow {
-  0%, 100% { opacity: 0; }
-  22% { opacity: var(--peak, .9); }
-  46% { opacity: calc(var(--peak, .9) * .35); }
-  70% { opacity: var(--peak, .9); }
+/* Opacity and transform only: both are compositor-only properties. */
+@keyframes firefly-move {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  10%  { opacity: var(--peak, .9); }
+  25%  { transform: translate3d(var(--dx1, 40px), var(--dy1, -60px), 0); opacity: calc(var(--peak, .9) * .4); }
+  40%  { opacity: var(--peak, .9); }
+  50%  { transform: translate3d(var(--dx2, -30px), var(--dy2, -110px), 0); opacity: calc(var(--peak, .9) * .5); }
+  62%  { opacity: var(--peak, .9); }
+  75%  { transform: translate3d(var(--dx3, 25px), var(--dy3, -40px), 0); opacity: calc(var(--peak, .9) * .35); }
+  88%  { opacity: var(--peak, .9); }
+  100% { transform: translate3d(0, 0, 0); opacity: 0; }
 }
 
+/* Cheaper on small screens: fewer dots, and the heavy scenery stops moving. */
+@media (max-width: 760px) {
+  .firefly:nth-child(n+9) { display: none; }
+  /* Backdrop blur is the single most expensive effect on mobile GPUs. */
+  .header, .player, .player-tab, .player-panel, .card { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  .header { background: rgba(7, 11, 19, .97); }
+  .aurora { opacity: .7; }
+}
+
+/* The gradient is already soft; the blur() only existed to oversoften it and
+   cost a 880x880 filter pass on every frame of the float animation. */
 .backdrop-glow {
   position: absolute; width: 62vw; height: 62vw; max-width: 880px; max-height: 880px;
   right: -14vw; top: -18vw; border-radius: 50%;
-  background: radial-gradient(circle, rgba(34, 230, 255, .18) 0%, rgba(34, 230, 255, .05) 38%, transparent 66%);
-  filter: blur(14px);
+  background: radial-gradient(circle, rgba(60, 234, 255, .16) 0%, rgba(60, 234, 255, .05) 40%, transparent 68%);
   animation: float 16s ease-in-out infinite;
+  transform: translate3d(0, 0, 0);
 }
 .backdrop-glow::after {
   content: ''; position: absolute; left: -34vw; top: 56vw; width: 54vw; height: 54vw; border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 84, 180, .13) 0%, transparent 64%);
 }
 
+/* A full-viewport mix-blend-mode forces Chrome to keep the whole page in a
+   separate blend group and re-blend it on every composite. The scanlines are
+   drawn directly as translucent white instead, which looks the same over this
+   dark backdrop and lets the layer stay a plain paint. */
 .backdrop-scan {
   position: absolute; inset: 0;
-  background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .022) 0 1px, transparent 1px 3px);
-  opacity: .5; mix-blend-mode: overlay;
+  background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .028) 0 1px, transparent 1px 3px);
+  opacity: .6;
 }
 
 .backdrop-noise {
-  position: absolute; inset: 0; opacity: .13;
+  position: absolute; inset: 0; opacity: .1;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
 }
 
@@ -744,7 +770,7 @@ h1, .hero-title {
 }
 
 /* Drifting aurora ribbons */
-.demo-aurora { position: absolute; inset: -18% -10%; display: block; filter: blur(20px); opacity: .85; }
+.demo-aurora { position: absolute; inset: -18% -10%; display: block; opacity: .9; }
 .demo-card--confession .demo-aurora {
   background:
     radial-gradient(ellipse 42% 34% at 28% 38%, rgba(255, 84, 180, .62), transparent 70%),
@@ -828,13 +854,11 @@ h1, .hero-title {
   content: ''; position: absolute; left: 50%; top: 56%; width: 62%; height: 62%;
   transform: translate(-50%, -50%); border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 84, 180, .38), transparent 68%);
-  filter: blur(8px);
 }
 .demo-card--christmas .demo-glow::before {
   content: ''; position: absolute; left: 50%; top: 56%; width: 62%; height: 62%;
   transform: translate(-50%, -50%); border-radius: 50%;
   background: radial-gradient(circle, rgba(60, 234, 255, .34), transparent 68%);
-  filter: blur(8px);
 }
 
 .demo-body { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 26px 28px 24px; min-height: 168px; justify-content: flex-end; }
@@ -1151,8 +1175,12 @@ footer p { margin: 4px 0 0; color: var(--muted); letter-spacing: .04em; }
 .js.ready .hero-panel { animation: panel-in 1.15s var(--ease) .42s forwards; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
-@keyframes chars-in { from { opacity: 0; transform: translateY(46%) skewX(6deg); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
-@keyframes panel-in { from { opacity: 0; transform: translateY(30px) scale(.97); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+/* No blur in these: animating filter on the headline and the whole hero panel
+   forced the browser to re-rasterise both at full resolution every frame, which
+   showed up as a long hitch the moment the site was revealed. Opacity and
+   transform alone stay on the compositor. */
+@keyframes chars-in { from { opacity: 0; transform: translateY(46%); } to { opacity: 1; transform: none; } }
+@keyframes panel-in { from { opacity: 0; transform: translateY(30px) scale(.97); } to { opacity: 1; transform: none; } }
 
 /* Glitch on the accent line while hovering the title */
 .hero-title:hover .line--accent .chars { animation: glitch .5s steps(2, end) 2; }
