@@ -89,9 +89,9 @@ setInterval(refresh,60000);
 
 // Clock, scroll progress, sticky header state and active nav highlighting.
 (function hud(){
-  const time=document.querySelector('#clock-time'),footerClock=document.querySelector('#footer-clock'),header=document.querySelector('#site-header'),bar=document.querySelector('#scroll-progress-bar'),navLinks=[...document.querySelectorAll('nav a')];
+  const time=document.querySelector('#clock-time'),header=document.querySelector('#site-header'),bar=document.querySelector('#scroll-progress-bar'),navLinks=[...document.querySelectorAll('nav a')];
   const ids=['home','repos','news','markets','lab'];
-  function tick(){const now=new Date();const text=now.toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});if(time)time.textContent=text;if(footerClock)footerClock.textContent=text+' CST'}
+  function tick(){const now=new Date();const text=now.toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});if(time)time.textContent=text}
   function progress(){const scrolled=window.scrollY||0;const height=Math.max(1,document.documentElement.scrollHeight-window.innerHeight);if(bar)bar.style.width=(Math.min(1,scrolled/height)*100).toFixed(2)+'%';if(header)header.classList.toggle('is-stuck',scrolled>10)}
   function active(){const section=route().section;let current=Object.hasOwn(labels,section)?section:'home';for(const id of ids){const node=document.getElementById(id);if(node&&node.getBoundingClientRect().top<=180)current=id}for(const link of navLinks)link.setAttribute('aria-current',String(link.hash==='#'+current))}
   tick();progress();active();

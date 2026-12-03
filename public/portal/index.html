@@ -1,24 +1,39 @@
 <!doctype html>
-<html lang="zh-CN" class="no-js"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#05070d"><meta name="color-scheme" content="dark"><meta name="description" content="关注 AI、开源与市场的个人科技情报站"><title>Signal / 科技观察</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23060a12'/%3E%3Ccircle cx='24' cy='24' r='15' fill='none' stroke='%2322e6ff' stroke-width='1.4' opacity='.65'/%3E%3Cpath d='M10 26h7l3-9 5 14 3-8h10' fill='none' stroke='%23b6ff3c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"><link rel="stylesheet" href="/style.css"><script src="/head.js"></script><script defer src="/vendor/markdown-it.min.js"></script><script defer src="/vendor/purify.min.js"></script><script defer src="/boot.js"></script><script defer src="/player.js"></script><script defer src="/app.js"></script></head>
+<html lang="zh-CN" class="no-js"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#070a12"><meta name="color-scheme" content="dark"><meta name="description" content="关注 AI、开源与市场的个人科技情报站"><title>Signal / 科技观察</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23060a12'/%3E%3Ccircle cx='24' cy='24' r='15' fill='none' stroke='%233ceaff' stroke-width='1.4' opacity='.65'/%3E%3Cpath d='M10 26h7l3-9 5 14 3-8h10' fill='none' stroke='%23c6ff52' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Orbitron:wght@500;700;900&display=swap"><link rel="stylesheet" href="/style.css"><script src="/head.js"></script><script defer src="/vendor/markdown-it.min.js"></script><script defer src="/vendor/purify.min.js"></script><script defer src="/boot.js"></script><script defer src="/player.js"></script><script defer src="/app.js"></script></head>
 <body>
 
-<div class="boot" id="boot" aria-hidden="true">
+<div class="boot" id="boot" data-phase="gate">
   <div class="boot-grid"></div>
+  <div class="boot-halo"><i></i><i></i></div>
+  <div class="boot-scan"></div>
   <div class="boot-frame">
+    <div class="boot-top">
+      <span>SIGNAL CORE</span><span class="boot-top-meta">INTELLIGENCE NETWORK</span>
+    </div>
     <svg class="reticle" viewBox="0 0 240 240" aria-hidden="true">
       <circle class="reticle-ring" cx="120" cy="120" r="104"/>
       <circle class="reticle-ring reticle-ring--mid" cx="120" cy="120" r="78"/>
       <circle class="reticle-ring reticle-ring--inner" cx="120" cy="120" r="46"/>
       <path class="reticle-cross" d="M120 4v30M120 206v30M4 120h30M206 120h30"/>
       <path class="reticle-arc" d="M120 16a104 104 0 0 1 73.5 30.5"/>
+      <path class="reticle-arc reticle-arc--b" d="M120 224a104 104 0 0 1-73.5-30.5"/>
     </svg>
-    <p class="boot-tag">SIGNAL CORE / v2.0</p>
-    <div class="boot-log" id="boot-log" role="presentation"></div>
-    <div class="boot-meter"><span id="boot-bar"></span></div>
-    <div class="boot-meta"><span id="boot-status">INITIALIZING</span><span id="boot-pct">000</span></div>
+    <p class="boot-word" aria-hidden="true">SIGNAL</p>
+    <div class="boot-gate" id="boot-gate">
+      <button class="boot-enter" id="boot-enter" type="button">
+        <span class="boot-enter-ring" aria-hidden="true"></span>
+        <span class="boot-enter-label">进入站点</span>
+        <span class="boot-enter-sub">ENTER THE NETWORK</span>
+      </button>
+      <p class="boot-hint">点击初始化 · 可选跳过</p>
+    </div>
+    <div class="boot-run" id="boot-run">
+      <div class="boot-log" id="boot-log" role="presentation"></div>
+      <div class="boot-meter"><span id="boot-bar"></span></div>
+      <div class="boot-meta"><span id="boot-status">ESTABLISHING LINK</span><span id="boot-pct">000</span></div>
+    </div>
   </div>
-  <div class="boot-scan"></div>
-  <p class="boot-skip">点击任意处跳过 / CLICK TO SKIP</p>
+  <p class="boot-skip" id="boot-skip" hidden>按任意键跳过 / SKIP</p>
 </div>
 
 <div class="backdrop" aria-hidden="true">
@@ -36,7 +51,7 @@
   <span class="hud-corner hud-corner--bl"></span>
   <span class="hud-corner hud-corner--br"></span>
   <span class="hud-side hud-side--left">SIGNAL · INTELLIGENCE · NETWORK</span>
-  <span class="hud-side hud-side--right">1486935.XYZ · ONLINE</span>
+  <span class="hud-side hud-side--right">TECH · AI · OPEN SOURCE</span>
 </div>
 
 <div class="scroll-progress" aria-hidden="true"><span id="scroll-progress-bar"></span></div>
@@ -89,31 +104,65 @@
 <section class="demo-section" id="lab">
   <div class="lab-intro"><p class="eyebrow">A LITTLE SOMETHING ELSE <em>// 实验场</em></p><h2>网页实验室</h2><p>一些关于创意、故事和交互的个人尝试。</p><span class="lab-count">02 EXPERIMENTS</span></div>
   <div class="demo-list">
-    <a class="demo-card demo-card--confession" href="/confession/"><span class="demo-tag">互动故事</span><strong>一封写了很久的情书</strong><small>豆包 Seed 娘 × DeepSeek 娘</small><b>打开作品<i aria-hidden="true"></i></b><em class="demo-line" aria-hidden="true"></em></a>
-    <a class="demo-card demo-card--christmas" href="/christmas/"><span class="demo-tag">互动场景</span><strong>极光圣诞树</strong><small>雪山、粒子灯带与冬夜相册</small><b>打开作品<i aria-hidden="true"></i></b><em class="demo-line" aria-hidden="true"></em></a>
+    <a class="demo-card demo-card--confession" href="/confession/">
+      <span class="demo-visual" aria-hidden="true">
+        <span class="demo-sky"></span>
+        <span class="demo-aurora"></span>
+        <span class="demo-stars"></span>
+        <span class="demo-glow"></span>
+      </span>
+      <span class="demo-body">
+        <span class="demo-tag">互动故事</span>
+        <strong>一封写了很久的情书</strong>
+        <small>豆包 Seed 娘 × DeepSeek 娘</small>
+        <b>打开作品<i aria-hidden="true"></i></b>
+      </span>
+    </a>
+    <a class="demo-card demo-card--christmas" href="/christmas/">
+      <span class="demo-visual" aria-hidden="true">
+        <span class="demo-sky"></span>
+        <span class="demo-aurora"></span>
+        <span class="demo-snow"></span>
+        <span class="demo-ridge"></span>
+        <span class="demo-glow"></span>
+      </span>
+      <span class="demo-body">
+        <span class="demo-tag">互动场景</span>
+        <strong>极光圣诞树</strong>
+        <small>雪山、粒子灯带与冬夜相册</small>
+        <b>打开作品<i aria-hidden="true"></i></b>
+      </span>
+    </a>
   </div>
 </section>
 
 <footer>
   <div class="footer-brand"><span class="brand-footer">SIGNAL<span> / </span>科技观察</span><p>让好奇心保持在线。</p></div>
-  <div class="footer-meta">OPEN SOURCE · AI · MARKETS<br><span>一个持续更新的个人科技门户 · 1486935.xyz</span></div>
-  <div class="footer-status"><span class="live"><i></i>SYSTEM OPERATIONAL</span><span id="footer-clock">--:--:--</span></div>
+  <div class="footer-meta">OPEN SOURCE · AI · MARKETS<br><span>一个持续更新的个人科技门户</span></div>
+  <div class="footer-status"><span class="live"><i></i>SYSTEM OPERATIONAL</span></div>
 </footer>
 
-<aside class="player" id="player" data-state="idle">
+<aside class="player" id="player" data-state="idle" data-mode="sequence">
   <audio id="player-audio" preload="none"></audio>
-  <button class="player-tab" id="player-toggle" type="button" aria-expanded="false" aria-controls="player-panel" aria-label="展开音乐播放器">
+  <button class="player-tab" id="player-toggle" type="button" aria-expanded="false" aria-controls="player-panel" aria-label="打开音乐播放器">
     <span class="player-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
     <span class="player-tab-label">SOUND</span>
   </button>
   <div class="player-panel" id="player-panel" role="region" aria-label="音乐播放器">
     <div class="player-head">
       <span class="player-eyebrow">NOW PLAYING</span>
-      <button class="player-collapse" id="player-collapse" type="button" aria-label="收起播放器">›</button>
+      <span class="player-head-tools">
+        <button class="player-mode" id="player-mode" type="button" aria-label="切换播放模式：顺序播放" title="顺序播放">↻</button>
+        <button class="player-collapse" id="player-collapse" type="button" aria-label="收起播放器">›</button>
+      </span>
     </div>
-    <div class="player-art" id="player-art" aria-hidden="true"><span class="player-disc"></span></div>
-    <p class="player-title" id="player-title">等待播放</p>
-    <p class="player-artist" id="player-artist">停留 30 秒后自动播放</p>
+    <div class="player-main">
+      <div class="player-art" id="player-art" aria-hidden="true"><span class="player-disc"></span></div>
+      <div class="player-copy">
+        <p class="player-title" id="player-title">等待播放</p>
+        <p class="player-artist" id="player-artist">点击页面任意处开始</p>
+      </div>
+    </div>
     <div class="player-progress"><span id="player-progress-bar"></span></div>
     <div class="player-time"><span id="player-elapsed">0:00</span><span id="player-duration">0:00</span></div>
     <div class="player-controls">
