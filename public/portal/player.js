@@ -144,7 +144,9 @@
   }
 
   /* Only a press that reaches the page counts as the gesture that unlocks
-     audio. Scrolls and mouse movement do not, and neither do our own buttons. */
+     audio. Scrolls and mouse movement do not, and neither do our own buttons.
+     The boot overlay is excluded: it has its own gate, and starting playback
+     while a click is being dispatched can swallow that click. */
   function beginFromGesture() {
     if (started || !available) return;
     started = true;
@@ -153,9 +155,10 @@
 
   function onFirstGesture(event) {
     if (!available) return;
-    if (event && event.target && event.target.closest && event.target.closest('#player')) {
-      // The player's own controls handle their own start.
-      return;
+    const target = event && event.target;
+    if (target && target.closest) {
+      if (target.closest('#player')) return;
+      if (target.closest('#boot')) return;
     }
     beginFromGesture();
   }
@@ -340,6 +343,15 @@
 
   verifySources().then((ok) => {
     if (!ok) disarmFirstGesture();
+  });
+
+  // If the visitor entered through the boot gate, that click already counts as
+  // the unlocking gesture, so start as soon as the overlay is gone.
+  document.addEventListener('signal:ready', () => {
+    if (started || !available) return;
+    started = true;
+    load(index, true);
+    disarmFirstGesture();
   });
 
   window.addEventListener('pagehide', () => audio.pause());
