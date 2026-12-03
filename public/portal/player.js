@@ -342,17 +342,26 @@
   });
 
   verifySources().then((ok) => {
-    if (!ok) disarmFirstGesture();
+    if (!ok) {
+      disarmFirstGesture();
+      return;
+    }
+    // The entrance may already be finished by the time the probe returns.
+    startAfterGate();
   });
 
   // If the visitor entered through the boot gate, that click already counts as
-  // the unlocking gesture, so start as soon as the overlay is gone.
-  document.addEventListener('signal:ready', () => {
+  // the unlocking gesture, so start as soon as the overlay is gone. The event
+  // may also have fired before this script ran, so check the marker too.
+  function startAfterGate() {
     if (started || !available) return;
+    if (!document.documentElement.classList.contains('ready')) return;
     started = true;
     load(index, true);
     disarmFirstGesture();
-  });
+  }
+  document.addEventListener('signal:ready', startAfterGate);
+  if (document.documentElement.classList.contains('ready')) startAfterGate();
 
   window.addEventListener('pagehide', () => audio.pause());
 })();

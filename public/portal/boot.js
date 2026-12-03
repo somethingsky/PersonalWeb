@@ -1,24 +1,47 @@
 /* Gated entrance sequence.
-   Phase "gate": the visitor sees a HUD gate and clicks 进入站点 (or presses a
-   key). Phase "run": a long readout plays. Phase "ready": the sequence waits
-   for one more confirmation, so the whole thing is never rushed past.
-   Everything is skippable, and reduced-motion visitors go straight in. */
+   The visitor sees a HUD gate and clicks 进入站点 (or presses a key); a long
+   readout then plays and the site is wiped in. Built defensively: every step
+   is guarded, the gate listens through delegation plus a direct handler, and a
+   watchdog opens the site if anything goes wrong, so a broken intro can never
+   trap someone outside. */
 (function () {
-  const root = document.documentElement;
-  const overlay = document.getElementById('boot');
-  if (!overlay || !root.classList.contains('booting')) {
+  var root = document.documentElement;
+
+  function release() {
+    // Single place that always gets the visitor past the overlay.
+    root.classList.remove('booting');
     root.classList.add('ready');
+    try {
+      window.sessionStorage.setItem('signal:boot', '1');
+    } catch (error) {
+      /* storage may be refused; the sequence is cosmetic either way */
+    }
+  }
+
+  var overlay = document.getElementById('boot');
+  if (!overlay || !root.classList.contains('booting')) {
+    release();
     return;
   }
 
-  const log = document.getElementById('boot-log');
-  const bar = document.getElementById('boot-bar');
-  const status = document.getElementById('boot-status');
-  const pct = document.getElementById('boot-pct');
-  const gate = document.getElementById('boot-enter');
-  const skipHint = document.getElementById('boot-skip');
+  // Watchdog: however the scripts behaved, the page opens within 26s.
+  var watchdog = window.setTimeout(function () {
+    var el = document.getElementById('boot');
+    if (el) el.remove();
+    release();
+    document.dispatchEvent(new CustomEvent('signal:ready'));
+  }, 26000);
 
-  const steps = [
+  var el = {
+    log: document.getElementById('boot-log'),
+    bar: document.getElementById('boot-bar'),
+    status: document.getElementById('boot-status'),
+    pct: document.getElementById('boot-pct'),
+    gate: document.getElementById('boot-enter'),
+    skip: document.getElementById('boot-skip'),
+  };
+
+  var steps = [
     ['establishing uplink', 'LINK OK'],
     ['reading session cache', 'EMPTY'],
     ['mounting github trending', 'SYNCED'],
@@ -31,22 +54,21 @@
     ['handing over control', 'READY'],
   ];
 
-  let phase = 'gate';
-  let index = 0;
-  let finished = false;
-  let timer = 0;
-  let readyAt = 0;
+  var phase = 'gate';
+  var index = 0;
+  var finished = false;
+  var timer = 0;
 
   function paint(progress) {
-    const value = Math.max(0, Math.min(100, Math.round(progress)));
-    bar.style.width = value + '%';
-    pct.textContent = String(value).padStart(3, '0');
+    var value = Math.max(0, Math.min(100, Math.round(progress)));
+    if (el.bar) el.bar.style.width = value + '%';
+    if (el.pct) el.pct.textContent = ('00' + value).slice(-3);
   }
 
   function setPhase(next) {
     phase = next;
-    overlay.dataset.phase = next;
-    skipHint.hidden = next === 'gate' || next === 'ready';
+    overlay.setAttribute('data-phase', next);
+    if (el.skip) el.skip.hidden = next !== 'run';
   }
 
   function step() {
@@ -55,20 +77,24 @@
       finishSequence();
       return;
     }
-    const [line, result] = steps[index];
-    const item = document.createElement('li');
-    const num = document.createElement('b');
-    num.textContent = String(index + 1).padStart(2, '0');
-    const marker = document.createElement('i');
-    marker.textContent = '>';
-    const text = document.createElement('span');
-    text.textContent = line;
-    const done = document.createElement('span');
-    done.textContent = result;
-    item.append(num, marker, text, done);
-    log.append(item);
-    while (log.children.length > 6) log.firstElementChild.remove();
-    status.textContent = line.toUpperCase();
+    var row = steps[index];
+    try {
+      var item = document.createElement('li');
+      var num = document.createElement('b');
+      num.textContent = ('0' + (index + 1)).slice(-2);
+      var marker = document.createElement('i');
+      marker.textContent = '>';
+      var text = document.createElement('span');
+      text.textContent = row[0];
+      var done = document.createElement('span');
+      done.textContent = row[1];
+      item.append(num, marker, text, done);
+      el.log.append(item);
+      while (el.log.children.length > 6) el.log.firstElementChild.remove();
+    } catch (error) {
+      /* the readout is decoration; keep the sequence moving regardless */
+    }
+    if (el.status) el.status.textContent = String(row[0]).toUpperCase();
     index += 1;
     paint((index / steps.length) * 100);
     timer = window.setTimeout(step, 320 + Math.random() * 200);
@@ -77,10 +103,8 @@
   function finishSequence() {
     if (finished) return;
     setPhase('ready');
-    status.textContent = 'LINK ESTABLISHED';
+    if (el.status) el.status.textContent = 'LINK ESTABLISHED';
     paint(100);
-    readyAt = Date.now();
-    // Give the last frame a beat to land, then open the doors on its own.
     timer = window.setTimeout(reveal, 1100);
   }
 
@@ -88,23 +112,25 @@
     if (finished) return;
     finished = true;
     window.clearTimeout(timer);
+    window.clearTimeout(watchdog);
     paint(100);
-    overlay.classList.add('boot--out');
-    root.classList.remove('booting');
-    root.classList.add('ready');
     try {
-      window.sessionStorage.setItem('signal:boot', '1');
+      overlay.classList.add('boot--out');
     } catch (error) {
-      /* storage may be blocked; the sequence is cosmetic either way */
+      /* fall through to removal below */
     }
-    window.setTimeout(() => overlay.remove(), 1400);
+    release();
+    window.setTimeout(function () {
+      var node = document.getElementById('boot');
+      if (node) node.remove();
+    }, 1400);
     document.dispatchEvent(new CustomEvent('signal:ready'));
   }
 
   function startRun() {
-    if (phase !== 'gate') return;
+    if (phase !== 'gate' || finished) return;
     setPhase('run');
-    gate.blur();
+    if (el.gate && el.gate.blur) el.gate.blur();
     index = 0;
     step();
   }
@@ -113,38 +139,59 @@
     if (finished) return;
     window.clearTimeout(timer);
     if (phase === 'gate') {
-      // Skipping the gate still means entering, so run a short burst first.
       setPhase('run');
-      index = Math.max(0, steps.length - 3);
-      paint(68);
+      index = steps.length - 2;
+      paint(78);
     }
     reveal();
   }
 
-  gate.addEventListener('click', (event) => {
-    event.stopPropagation();
-    startRun();
-  });
-  overlay.addEventListener('click', () => {
+  // --- Gate input -------------------------------------------------------
+  // Delegated on the document so the handler survives re-rendering, plus a
+  // direct handler on the button for the common case.
+  function inGate(target) {
+    return target && target.closest && target.closest('#boot-enter');
+  }
+
+  document.addEventListener('pointerdown', function (event) {
+    if (inGate(event.target)) startRun();
+  }, true);
+
+  document.addEventListener('click', function (event) {
+    if (inGate(event.target)) startRun();
+  }, true);
+
+  if (el.gate) {
+    el.gate.addEventListener('click', function (event) {
+      event.preventDefault();
+      startRun();
+    });
+  }
+
+  overlay.addEventListener('click', function (event) {
     if (phase === 'run') skip();
   });
-  document.addEventListener('keydown', (event) => {
+
+  document.addEventListener('keydown', function (event) {
+    if (finished) return;
     if (event.key === 'Escape') {
       skip();
       return;
     }
-    if (event.key === ' ' && phase === 'gate') {
+    if (phase === 'gate') {
       event.preventDefault();
       startRun();
-      return;
+    } else if (phase === 'run') {
+      skip();
     }
-    if (phase === 'run' && Date.now() - readyAt > 0) skip();
-    else if (phase === 'gate') startRun();
   });
 
-  // On any real signal from the visitor we start; nothing plays on its own.
   setPhase('gate');
   paint(0);
+  try {
+    el.gate.focus({ preventScroll: true });
+  } catch (error) {
+    /* focus is a nicety; the delegated handlers do not need it */
+  }
   document.dispatchEvent(new CustomEvent('signal:gate'));
-  gate.focus({ preventScroll: true });
 })();
