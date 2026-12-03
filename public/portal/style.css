@@ -201,54 +201,33 @@ button { font: inherit; }
 }
 @keyframes word-sheen { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
 
-/* ---- Gate: the visitor must click here ---- */
-.boot-gate {
-  display: flex; flex-direction: column; align-items: center; gap: 16px;
-  animation: boot-fade .9s var(--ease) .5s both;
+/* ---- Idle: a game-style prompt, not a button ---- */
+.boot-hint {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: .34em;
+  color: var(--text);
+  text-align: center;
+  padding: 10px 0;
+  text-shadow: 0 0 18px rgba(60, 234, 255, .55);
+  animation: hint-breathe 3s ease-in-out infinite;
 }
-.boot[data-phase='run'] .boot-gate,
-.boot[data-phase='ready'] .boot-gate { display: none; }
+.boot-hint[hidden] { display: none; }
+@keyframes hint-breathe {
+  0%, 100% { opacity: .45; letter-spacing: .34em; }
+  50% { opacity: 1; letter-spacing: .40em; }
+}
+/* Once the sequence starts the prompt steps aside. */
+.boot[data-phase='run'] .boot-hint,
+.boot[data-phase='ready'] .boot-hint { display: none; }
 
-.boot-enter {
-  position: relative;
-  display: grid;
-  place-items: center;
-  gap: 4px;
-  padding: 18px 42px;
-  border: 1px solid var(--line-3);
-  background: linear-gradient(100deg, rgba(60, 234, 255, .16), rgba(198, 255, 82, .1));
-  color: var(--text-hi);
-  cursor: pointer;
-  font-family: var(--font-display);
-  font-size: 17px;
-  letter-spacing: .22em;
-  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
-  transition: transform .4s var(--ease), box-shadow .4s var(--ease), border-color .4s var(--ease), background .4s var(--ease);
-  animation: enter-breathe 3.6s ease-in-out infinite;
-}
-@keyframes enter-breathe {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(60, 234, 255, .0), 0 0 30px rgba(60, 234, 255, .18) inset; }
-  50% { box-shadow: 0 0 0 1px rgba(60, 234, 255, .35), 0 0 46px rgba(60, 234, 255, .3) inset; }
-}
-.boot-enter:hover, .boot-enter:focus-visible {
-  transform: translateY(-2px) scale(1.02);
-  border-color: var(--cyan);
-  background: linear-gradient(100deg, rgba(60, 234, 255, .28), rgba(198, 255, 82, .18));
-  box-shadow: 0 16px 44px rgba(60, 234, 255, .3);
-}
-.boot-enter:active { transform: translateY(0) scale(.99); }
-.boot-enter-label { font-size: 17px; letter-spacing: .24em; }
-.boot-enter-sub { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .3em; color: var(--muted); }
-.boot-enter-ring {
-  position: absolute; inset: -6px;
-  border: 1px solid rgba(60, 234, 255, .3);
-  clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 20px 100%, 0 calc(100% - 20px));
-  animation: enter-ring 3.6s ease-in-out infinite;
-  pointer-events: none;
-}
-@keyframes enter-ring { 0%, 100% { opacity: .2; transform: scale(1); } 50% { opacity: .7; transform: scale(1.035); } }
+/* The idle frame breathes so it reads as "waiting for you". */
+.boot[data-phase='idle'] .reticle-arc { animation-duration: 4.5s; }
+.boot[data-phase='idle'] .boot-word { opacity: .92; }
 
-.boot-hint { margin: 0; font-family: var(--font-mono); font-size: 10px; letter-spacing: .28em; color: var(--muted-2); animation: beacon 2.6s ease-in-out infinite; }
+.boot[data-phase='run'] .boot-run,
+.boot[data-phase='ready'] .boot-run { display: flex; }
 
 /* ---- Run: the long readout ---- */
 .boot-run {
@@ -262,8 +241,8 @@ button { font: inherit; }
 .boot[data-phase='ready'] .boot-run { display: flex; }
 
 .boot-log {
-  width: 100%; height: 132px; margin: 0; padding: 0; list-style: none;
-  font-family: var(--font-mono); font-size: 12px; line-height: 1.9;
+  width: 100%; height: 190px; margin: 0; padding: 0; list-style: none;
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.85;
   color: var(--muted); text-align: left; overflow: hidden;
 }
 .boot-log li { display: flex; gap: 10px; white-space: nowrap; opacity: 0; transform: translateX(-10px); animation: log-in .4s var(--ease) forwards; }
@@ -284,17 +263,10 @@ button { font: inherit; }
   pointer-events: none;
 }
 
-.boot-skip {
-  position: absolute; bottom: max(22px, env(safe-area-inset-bottom));
-  margin: 0; font-family: var(--font-mono); font-size: 10px; letter-spacing: .26em; color: var(--muted-2);
-  animation: beacon 2.4s ease-in-out infinite;
-}
-.boot-skip[hidden] { display: none; }
-
 @keyframes boot-fade { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 
 /* Wipe out: shutters close, invert flash, then the page is revealed */
-.boot--out { animation: boot-out 1.35s cubic-bezier(.76, 0, .24, 1) forwards; pointer-events: none; }
+.boot--out { animation: boot-out 2.1s cubic-bezier(.76, 0, .24, 1) forwards; pointer-events: none; }
 @keyframes boot-out {
   0% { opacity: 1; clip-path: inset(0 0 0 0); filter: brightness(1); }
   26% { opacity: 1; clip-path: inset(48% 0 48% 0); filter: brightness(3.4) saturate(1.4); }
@@ -304,10 +276,8 @@ button { font: inherit; }
 }
 
 @media (max-width: 700px) {
-  .boot-log { height: 112px; font-size: 10.5px; line-height: 1.8; }
+  .boot-log { height: 150px; font-size: 10.5px; line-height: 1.8; }
   .boot-frame { gap: 16px; }
-  .boot-enter { padding: 15px 30px; }
-  .boot-enter-label { font-size: 15px; }
   .boot-word { letter-spacing: .18em; }
 }
 
@@ -754,10 +724,12 @@ h1, .hero-title {
 .demo-card::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--cyan), transparent); transform: scaleX(0); transition: transform .6s var(--ease); z-index: 3; }
 
 /* Living backdrop sampled from the two sub-sites: the confession page is a
-   magenta aurora sky, the christmas page is a cyan aurora over a snowy ridge. */
+   magenta aurora sky, the christmas page is a cyan aurora over a snowy ridge.
+   The artwork fills the whole card behind the text instead of sitting in a
+   separate strip above it, so the card keeps its original compact height. */
 .demo-visual {
-  position: relative; display: block; height: 148px; overflow: hidden;
-  border-bottom: 1px solid rgba(60, 234, 255, .12);
+  position: absolute; inset: 0; display: block; overflow: hidden; z-index: 0;
+  pointer-events: none;
 }
 .demo-sky { position: absolute; inset: 0; display: block; }
 .demo-card--confession .demo-sky {
@@ -844,9 +816,13 @@ h1, .hero-title {
 
 /* Bottom fade so the artwork dissolves into the card body */
 .demo-glow { position: absolute; inset: 0; display: block; }
+/* The artwork is now behind the text, so the card needs a scrim that keeps
+   the small print readable without hiding the aurora. */
 .demo-glow::after {
   content: ''; position: absolute; inset: 0;
-  background: linear-gradient(180deg, transparent 42%, rgba(7, 13, 23, .72) 82%, rgba(7, 13, 23, .97) 100%);
+  background:
+    linear-gradient(180deg, rgba(7, 13, 23, .12) 0%, rgba(7, 13, 23, .62) 52%, rgba(7, 13, 23, .93) 100%),
+    radial-gradient(ellipse 120% 80% at 22% 78%, rgba(5, 10, 18, .82), transparent 72%);
 }
 .demo-card--confession .demo-glow::before {
   content: ''; position: absolute; left: 50%; top: 56%; width: 62%; height: 62%;
@@ -861,7 +837,7 @@ h1, .hero-title {
   filter: blur(8px);
 }
 
-.demo-body { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 20px 28px 26px; }
+.demo-body { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 26px 28px 24px; min-height: 168px; justify-content: flex-end; }
 .demo-card .demo-tag {
   display: inline-flex;
   align-items: center;
@@ -1240,8 +1216,7 @@ footer p { margin: 4px 0 0; color: var(--muted); letter-spacing: .04em; }
   .footer-status { align-items: flex-start; }
   .hud { inset: 8px; }
   .hud-corner { width: 18px; height: 18px; }
-  .boot-log { height: 84px; font-size: 10px; }
-  .boot-skip { bottom: 14px; }
+  .boot-log { height: 120px; font-size: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
