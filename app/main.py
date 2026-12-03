@@ -1,5 +1,6 @@
 import datetime as dt
 import base64
+import gzip
 import html
 import json
 import logging
@@ -567,6 +568,11 @@ CONTENT_SECURITY_POLICY = (
     "media-src 'self'; connect-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
 )
+# Types worth compressing on the wire. Images and audio are already encoded.
+COMPRESSIBLE = frozenset((
+    'text/html', 'text/css', 'text/javascript', 'text/plain', 'application/javascript',
+    'application/json', 'image/svg+xml', 'application/xml',
+))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -620,6 +626,18 @@ class Handler(BaseHTTPRequestHandler):
                 if section.get('error'):
                     section['error'] = '暂时无法更新'
             body = json.dumps(state, ensure_ascii=False).encode()
+            if send_body and len(body) >= 512 and self.accepts_gzip():
+                packed = gzip.compress(body, compresslevel=6)
+                if len(packed) < len(body):
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Content-Length', str(len(packed)))
+                    self.send_header('Content-Encoding', 'gzip')
+                    self.send_header('Vary', 'Accept-Encoding')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.end_headers()
+                    self.wfile.write(packed)
+                    return
             self.send_content_headers(200, 'application/json; charset=utf-8', len(body))
             if send_body:
                 self.wfile.write(body)
@@ -695,6 +713,26 @@ class Handler(BaseHTTPRequestHandler):
                 extra.append(('Content-Range', f'bytes {start}-{end}/{size}'))
 
             length = end - start + 1
+            # Compress text assets here rather than relying on the reverse proxy.
+            # The site sits behind Nginx, whose config blanks Content-Length and
+            # Transfer-Encoding for this upstream, which silently disables its
+            # own gzip. Serving pre-compressed bytes keeps the transfer small.
+            if send_body and status == 200 and length >= 512 and self.accepts_gzip() and content_type.split(';')[0].strip() in COMPRESSIBLE:
+                body = file.read(length)
+                packed = gzip.compress(body, compresslevel=6)
+                if len(packed) < len(body):
+                    self.send_response(status)
+                    self.send_header('Content-Type', content_type)
+                    self.send_header('Content-Length', str(len(packed)))
+                    self.send_header('Content-Encoding', 'gzip')
+                    self.send_header('Vary', 'Accept-Encoding')
+                    self.send_header('Cache-Control', 'no-store')
+                    for name, value in extra:
+                        self.send_header(name, value)
+                    self.end_headers()
+                    self.wfile.write(packed)
+                    return
+
             self.send_content_headers(status, content_type, length, extra)
             if send_body:
                 file.seek(start)
@@ -704,6 +742,16 @@ class Handler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(block)
                     length -= len(block)
+
+    def accepts_gzip(self):
+        header = self.headers.get('Accept-Encoding', '')
+        for part in header.split(','):
+            name, _, params = part.strip().partition(';')
+            if name.strip().lower() in ('gzip', '*'):
+                if 'q=0' in params.replace(' ', '') and 'q=0.' not in params.replace(' ', ''):
+                    continue
+                return True
+        return False
 
 
 if __name__ == '__main__':

@@ -1,3 +1,4 @@
+import gzip
 import json
 import tempfile
 import unittest
@@ -158,6 +159,43 @@ class AppTests(unittest.TestCase):
             catalog, usable = main.discover_models()
         self.assertEqual([x['models'] for x in catalog], [['a'], ['b']])
         self.assertEqual(len(usable), 2)
+
+    def test_static_assets_are_gzipped_for_clients_that_ask(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            portal = root / 'public' / 'portal'
+            portal.mkdir(parents=True)
+            payload = ('console.log("signal");' * 200).encode()
+            (portal / 'app.js').write_bytes(payload)
+            (portal / 'index.html').write_text('portal', encoding='utf-8')
+            with patch.object(main, 'ROOT', root):
+                server = main.ThreadingHTTPServer(('127.0.0.1', 0), main.Handler)
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                base = 'http://127.0.0.1:' + str(server.server_port)
+                try:
+                    plain = urllib.request.urlopen(base + '/app.js')
+                    try:
+                        self.assertIsNone(plain.headers['Content-Encoding'])
+                        self.assertEqual(plain.read(), payload)
+                    finally:
+                        plain.close()
+                    request = urllib.request.Request(base + '/app.js', headers={'Accept-Encoding': 'gzip'})
+                    with urllib.request.urlopen(request) as packed:
+                        self.assertEqual(packed.headers['Content-Encoding'], 'gzip')
+                        self.assertIn('Accept-Encoding', packed.headers['Vary'])
+                        self.assertLess(int(packed.headers['Content-Length']), len(payload))
+                        self.assertEqual(gzip.decompress(packed.read()), payload)
+                    # A range request must stay uncompressed and honour the slice.
+                    ranged = urllib.request.Request(base + '/app.js', headers={'Accept-Encoding': 'gzip', 'Range': 'bytes=0-9'})
+                    with urllib.request.urlopen(ranged) as part:
+                        self.assertEqual(part.status, 206)
+                        self.assertIsNone(part.headers['Content-Encoding'])
+                        self.assertEqual(part.read(), payload[:10])
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    thread.join()
 
     def test_http_experiment_routes_ranges_and_public_data(self):
         with tempfile.TemporaryDirectory() as tmp:
