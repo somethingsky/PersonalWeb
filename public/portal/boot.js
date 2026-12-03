@@ -1,63 +1,62 @@
-/* Gated entrance sequence.
-   The visitor sees a HUD gate and clicks 进入站点 (or presses a key); a long
-   readout then plays and the site is wiped in. Built defensively: every step
-   is guarded, the gate listens through delegation plus a direct handler, and a
-   watchdog opens the site if anything goes wrong, so a broken intro can never
-   trap someone outside. */
+/* Entrance sequence.
+   The overlay is a waiting room: it holds until the visitor presses somewhere
+   on it, then plays a slow readout (about 20 seconds) and wipes the site in.
+   Nothing is timed from load, and nothing dismisses the overlay on its own —
+   the only ways in are a press or a key. Every step is guarded so a failure
+   can never leave someone stuck, and a 90 second ceiling exists purely as a
+   last-resort escape hatch. */
 (function () {
   var root = document.documentElement;
 
   function release() {
-    // Single place that always gets the visitor past the overlay.
     root.classList.remove('booting');
     root.classList.add('ready');
-    try {
-      window.sessionStorage.setItem('signal:boot', '1');
-    } catch (error) {
-      /* storage may be refused; the sequence is cosmetic either way */
-    }
   }
 
   var overlay = document.getElementById('boot');
   if (!overlay || !root.classList.contains('booting')) {
     release();
+    document.dispatchEvent(new CustomEvent('signal:ready'));
     return;
   }
-
-  // Watchdog: however the scripts behaved, the page opens within 26s.
-  var watchdog = window.setTimeout(function () {
-    var el = document.getElementById('boot');
-    if (el) el.remove();
-    release();
-    document.dispatchEvent(new CustomEvent('signal:ready'));
-  }, 26000);
 
   var el = {
     log: document.getElementById('boot-log'),
     bar: document.getElementById('boot-bar'),
     status: document.getElementById('boot-status'),
     pct: document.getElementById('boot-pct'),
-    gate: document.getElementById('boot-enter'),
-    skip: document.getElementById('boot-skip'),
+    hint: document.getElementById('boot-hint'),
   };
 
+  // Slow on purpose: roughly 20 seconds of readout before the wipe.
   var steps = [
-    ['establishing uplink', 'LINK OK'],
-    ['reading session cache', 'EMPTY'],
-    ['mounting github trending', 'SYNCED'],
+    ['handshake with signal core', 'OK'],
+    ['verifying session token', 'VALID'],
+    ['opening encrypted channel', 'AES-256'],
+    ['probing intelligence relay', 'ONLINE'],
+    ['mounting github weekly trending', 'SYNCED'],
+    ['reading repository manifests', '15 REPOS'],
     ['fetching ai research feeds', '3 SOURCES'],
-    ['resolving market indices', '7 TICKERS'],
-    ['indexing open source signals', '15 ITEMS'],
+    ['parsing article payloads', '24 ITEMS'],
     ['compiling ai briefings', '36 MODELS'],
+    ['resolving market index feeds', '7 TICKERS'],
+    ['aligning trading sessions', 'CN / HK / US'],
+    ['syncing open source signals', 'COMPLETE'],
     ['calibrating signal mesh', 'STABLE'],
     ['arming firefly field', '32 NODES'],
-    ['handing over control', 'READY'],
+    ['loading soundtrack library', '3 TRACKS'],
+    ['priming aurora curtains', 'READY'],
+    ['warming interface modules', 'CACHED'],
+    ['mapping navigation routes', '5 ROUTES'],
+    ['validating read-only policy', 'ENFORCED'],
+    ['handing control to operator', 'GRANTED'],
   ];
 
-  var phase = 'gate';
+  var phase = 'idle';
   var index = 0;
   var finished = false;
   var timer = 0;
+  var ceiling = 0;
 
   function paint(progress) {
     var value = Math.max(0, Math.min(100, Math.round(progress)));
@@ -68,7 +67,6 @@
   function setPhase(next) {
     phase = next;
     overlay.setAttribute('data-phase', next);
-    if (el.skip) el.skip.hidden = next !== 'run';
   }
 
   function step() {
@@ -90,14 +88,15 @@
       done.textContent = row[1];
       item.append(num, marker, text, done);
       el.log.append(item);
-      while (el.log.children.length > 6) el.log.firstElementChild.remove();
+      while (el.log.children.length > 8) el.log.firstElementChild.remove();
     } catch (error) {
       /* the readout is decoration; keep the sequence moving regardless */
     }
     if (el.status) el.status.textContent = String(row[0]).toUpperCase();
     index += 1;
     paint((index / steps.length) * 100);
-    timer = window.setTimeout(step, 320 + Math.random() * 200);
+    // ~900ms per line → about 18 seconds for twenty steps, plus the wipe.
+    timer = window.setTimeout(step, 820 + Math.random() * 180);
   }
 
   function finishSequence() {
@@ -105,93 +104,58 @@
     setPhase('ready');
     if (el.status) el.status.textContent = 'LINK ESTABLISHED';
     paint(100);
-    timer = window.setTimeout(reveal, 1100);
+    timer = window.setTimeout(reveal, 1400);
   }
 
   function reveal() {
     if (finished) return;
     finished = true;
     window.clearTimeout(timer);
-    window.clearTimeout(watchdog);
+    window.clearTimeout(ceiling);
     paint(100);
     try {
       overlay.classList.add('boot--out');
     } catch (error) {
-      /* fall through to removal below */
+      /* removal below still runs */
     }
     release();
     window.setTimeout(function () {
       var node = document.getElementById('boot');
       if (node) node.remove();
-    }, 1400);
+    }, 1600);
     document.dispatchEvent(new CustomEvent('signal:ready'));
   }
 
   function startRun() {
-    if (phase !== 'gate' || finished) return;
+    if (phase !== 'idle' || finished) return;
     setPhase('run');
-    if (el.gate && el.gate.blur) el.gate.blur();
     index = 0;
+    // Last-resort escape: if the tab is throttled or a step throws, still open.
+    ceiling = window.setTimeout(reveal, 90000);
     step();
   }
 
-  function skip() {
-    if (finished) return;
-    window.clearTimeout(timer);
-    if (phase === 'gate') {
-      setPhase('run');
-      index = steps.length - 2;
-      paint(78);
-    }
-    reveal();
+  // --- Input ------------------------------------------------------------
+  // A press anywhere on the overlay begins the sequence. Capture phase keeps
+  // it working even if something overlays the content.
+  function begin(event) {
+    if (phase !== 'idle') return;
+    if (event && event.preventDefault) event.preventDefault();
+    startRun();
   }
 
-  // --- Gate input -------------------------------------------------------
-  // Delegated on the document so the handler survives re-rendering, plus a
-  // direct handler on the button for the common case.
-  function inGate(target) {
-    return target && target.closest && target.closest('#boot-enter');
-  }
-
-  document.addEventListener('pointerdown', function (event) {
-    if (inGate(event.target)) startRun();
-  }, true);
-
-  document.addEventListener('click', function (event) {
-    if (inGate(event.target)) startRun();
-  }, true);
-
-  if (el.gate) {
-    el.gate.addEventListener('click', function (event) {
-      event.preventDefault();
-      startRun();
-    });
-  }
-
-  overlay.addEventListener('click', function (event) {
-    if (phase === 'run') skip();
-  });
+  overlay.addEventListener('pointerdown', begin, true);
+  overlay.addEventListener('click', begin, true);
+  overlay.addEventListener('touchstart', begin, { capture: true, passive: true });
 
   document.addEventListener('keydown', function (event) {
-    if (finished) return;
-    if (event.key === 'Escape') {
-      skip();
-      return;
-    }
-    if (phase === 'gate') {
-      event.preventDefault();
-      startRun();
-    } else if (phase === 'run') {
-      skip();
-    }
-  });
+    if (phase !== 'idle') return;
+    if (event.key === 'Tab' || event.key === 'Shift') return;
+    event.preventDefault();
+    startRun();
+  }, true);
 
-  setPhase('gate');
+  setPhase('idle');
   paint(0);
-  try {
-    el.gate.focus({ preventScroll: true });
-  } catch (error) {
-    /* focus is a nicety; the delegated handlers do not need it */
-  }
-  document.dispatchEvent(new CustomEvent('signal:gate'));
+  if (el.hint) el.hint.hidden = false;
 })();

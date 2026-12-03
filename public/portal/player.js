@@ -350,18 +350,33 @@
     startAfterGate();
   });
 
-  // If the visitor entered through the boot gate, that click already counts as
-  // the unlocking gesture, so start as soon as the overlay is gone. The event
-  // may also have fired before this script ran, so check the marker too.
+  // After the entrance finishes, give the page a quiet moment before the
+  // soundtrack starts. The audio is only fetched once playback is wanted, so
+  // this also leaves the narrow link free while the site is still painting.
+  const START_DELAY = 10000;
+  let startTimer = 0;
+
+  function scheduleStart() {
+    if (started || !available || startTimer) return;
+    startTimer = window.setTimeout(() => {
+      startTimer = 0;
+      if (started || !available) return;
+      started = true;
+      load(index, true);
+      disarmFirstGesture();
+    }, START_DELAY);
+  }
+
   function startAfterGate() {
     if (started || !available) return;
     if (!document.documentElement.classList.contains('ready')) return;
-    started = true;
-    load(index, true);
-    disarmFirstGesture();
+    scheduleStart();
   }
   document.addEventListener('signal:ready', startAfterGate);
   if (document.documentElement.classList.contains('ready')) startAfterGate();
 
-  window.addEventListener('pagehide', () => audio.pause());
+  window.addEventListener('pagehide', () => {
+    window.clearTimeout(startTimer);
+    audio.pause();
+  });
 })();
