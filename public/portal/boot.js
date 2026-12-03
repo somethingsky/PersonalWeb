@@ -11,6 +11,12 @@
   function release() {
     root.classList.remove('booting');
     root.classList.add('ready');
+    // The entrance is a one-per-session affair: reloads skip straight in.
+    try {
+      window.sessionStorage.setItem('signal:boot', '1');
+    } catch (error) {
+      /* storage can be refused; the sequence is cosmetic either way */
+    }
   }
 
   var overlay = document.getElementById('boot');
@@ -57,6 +63,8 @@
   var finished = false;
   var timer = 0;
   var ceiling = 0;
+  var MAX_ROWS = 8;
+  var rowNodes = [];
 
   function paint(progress) {
     var value = Math.max(0, Math.min(100, Math.round(progress)));
@@ -77,18 +85,23 @@
     }
     var row = steps[index];
     try {
-      var item = document.createElement('li');
-      var num = document.createElement('b');
-      num.textContent = ('0' + (index + 1)).slice(-2);
-      var marker = document.createElement('i');
-      marker.textContent = '>';
-      var text = document.createElement('span');
-      text.textContent = row[0];
-      var done = document.createElement('span');
-      done.textContent = row[1];
-      item.append(num, marker, text, done);
-      el.log.append(item);
-      while (el.log.children.length > 8) el.log.firstElementChild.remove();
+      // Reuse a fixed pool of rows instead of creating and destroying list
+      // items: appending and then trimming forced a reflow on every tick.
+      var slot = index % MAX_ROWS;
+      var item = rowNodes[slot];
+      if (!item) {
+        item = document.createElement('li');
+        item.append(document.createElement('b'), document.createElement('i'),
+                    document.createElement('span'), document.createElement('span'));
+        rowNodes[slot] = item;
+        el.log.append(item);
+      }
+      item.children[0].textContent = ('0' + (index + 1)).slice(-2);
+      item.children[1].textContent = '>';
+      item.children[2].textContent = row[0];
+      item.children[3].textContent = row[1];
+      // Keep the newest line last: reorder once the pool has wrapped.
+      if (index >= MAX_ROWS) el.log.append(item);
     } catch (error) {
       /* the readout is decoration; keep the sequence moving regardless */
     }
@@ -122,7 +135,7 @@
     window.setTimeout(function () {
       var node = document.getElementById('boot');
       if (node) node.remove();
-    }, 1600);
+    }, 1500);
     document.dispatchEvent(new CustomEvent('signal:ready'));
   }
 
