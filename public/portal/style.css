@@ -296,30 +296,32 @@ button { font: inherit; }
   -webkit-mask-image: radial-gradient(ellipse 76% 58% at 50% 32%, #000 25%, transparent 78%);
 }
 
-/* Aurora curtains.
-   The glow used to be a real blur() on a viewport-sized element, which forces
-   Chrome to re-run a 64px gaussian every frame for each of the three ribbons
-   and then composite them with mix-blend-mode. Radial gradients already look
-   soft, so the blur and the blend mode are gone: same look, no per-frame
-   filter pass, no extra composite layer. */
-.aurora { position: absolute; inset: 0; overflow: hidden; opacity: .9; }
+/* Aurora curtains — three slow colour ribbons hugging the page edges.
+   The blur and the screen blend are back, because they are what make the
+   ribbons read as light rather than as flat gradients. They stay affordable
+   because only `transform` is animated: the filter and the blend result are
+   cached once per layer and the compositor just moves the finished texture,
+   so no gaussian is recomputed per frame. */
+.aurora { position: absolute; inset: 0; overflow: hidden; opacity: .62; }
 .aurora::before, .aurora::after, .aurora i {
-  content: ''; position: absolute; display: block;
+  content: ''; position: absolute; display: block; border-radius: 50%;
+  filter: blur(64px);
+  mix-blend-mode: screen;
   transform: translate3d(0, 0, 0);
 }
 .aurora::before {
   width: 78vw; height: 44vw; left: -22vw; top: -20vw;
-  background: radial-gradient(closest-side ellipse, rgba(60, 234, 255, .32) 0%, rgba(60, 234, 255, .13) 46%, rgba(60, 234, 255, .04) 68%, transparent 82%);
+  background: radial-gradient(closest-side ellipse, rgba(60, 234, 255, .62) 0%, rgba(60, 234, 255, .26) 46%, rgba(60, 234, 255, .08) 68%, transparent 82%);
   animation: aurora-drift-a 26s ease-in-out infinite;
 }
 .aurora::after {
   width: 70vw; height: 42vw; right: -24vw; top: 6vh;
-  background: radial-gradient(closest-side ellipse, rgba(198, 255, 82, .22) 0%, rgba(198, 255, 82, .09) 46%, transparent 80%);
+  background: radial-gradient(closest-side ellipse, rgba(198, 255, 82, .46) 0%, rgba(198, 255, 82, .18) 46%, transparent 80%);
   animation: aurora-drift-b 34s ease-in-out infinite;
 }
 .aurora i {
   width: 64vw; height: 38vw; left: 18vw; bottom: -18vw;
-  background: radial-gradient(closest-side ellipse, rgba(255, 84, 180, .20) 0%, rgba(120, 90, 255, .08) 50%, transparent 82%);
+  background: radial-gradient(closest-side ellipse, rgba(255, 84, 180, .44) 0%, rgba(120, 90, 255, .18) 50%, transparent 82%);
   animation: aurora-drift-c 42s ease-in-out infinite;
 }
 @keyframes aurora-drift-a { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(6vw, 4vh, 0) scale(1.12); } }
@@ -327,21 +329,17 @@ button { font: inherit; }
 @keyframes aurora-drift-c { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-5vw, -5vh, 0) scale(1.14); } }
 
 /* Fireflies.
-   Each dot used to carry two box-shadows, will-change and two infinite
-   animations, so twenty-five dots meant twenty-five permanently live layers.
-   The halo is now a radial gradient painted into the dot itself, will-change is
-   gone, and the drift and the blink share one keyframe timeline. */
+   The box-shadow halo is back for the glow, but the drift still lives on
+   transform alone so the shadow is part of the dot's cached texture rather than
+   something repainted every frame. */
 .fireflies { position: absolute; inset: 0; overflow: hidden; }
 .firefly {
-  position: absolute; width: var(--size, 4px); height: var(--size, 4px);
+  position: absolute; width: var(--size, 5px); height: var(--size, 5px);
   border-radius: 50%;
-  background: radial-gradient(circle,
-    var(--tint, #c6ff52) 0%,
-    var(--tint, #c6ff52) 22%,
-    rgba(0, 0, 0, 0) 68%);
+  background: var(--tint, #c6ff52);
+  box-shadow: 0 0 10px 3px var(--tint, #c6ff52), 0 0 24px 8px color-mix(in srgb, var(--tint, #c6ff52) 45%, transparent);
   opacity: 0;
   animation: firefly-move var(--dur, 26s) linear var(--delay, 0s) infinite;
-  will-change: transform;
 }
 /* Opacity and transform only: both are compositor-only properties. */
 @keyframes firefly-move {
@@ -356,33 +354,22 @@ button { font: inherit; }
   100% { transform: translate3d(0, 0, 0); opacity: 0; }
 }
 
-/* Cheaper on small screens: fewer dots, and the heavy scenery stops moving. */
-@media (max-width: 760px) {
-  .firefly:nth-child(n+9) { display: none; }
-  /* Backdrop blur is the single most expensive effect on mobile GPUs. */
-  .header, .player, .player-tab, .player-panel, .card { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-  .header { background: rgba(7, 11, 19, .97); }
-  .aurora { opacity: .7; }
-}
-
-/* The gradient is already soft; the blur() only existed to oversoften it and
-   cost a 880x880 filter pass on every frame of the float animation. */
+/* The gradient is already soft, but the blur is what makes it read as a lamp
+   rather than as a hard-edged circle. Kept, with the float still on transform. */
 .backdrop-glow {
   position: absolute; width: 62vw; height: 62vw; max-width: 880px; max-height: 880px;
   right: -14vw; top: -18vw; border-radius: 50%;
-  background: radial-gradient(circle, rgba(60, 234, 255, .16) 0%, rgba(60, 234, 255, .05) 40%, transparent 68%);
+  background: radial-gradient(circle, rgba(60, 234, 255, .26) 0%, rgba(60, 234, 255, .09) 40%, transparent 68%);
+  filter: blur(14px);
   animation: float 16s ease-in-out infinite;
-  transform: translate3d(0, 0, 0);
 }
 .backdrop-glow::after {
   content: ''; position: absolute; left: -34vw; top: 56vw; width: 54vw; height: 54vw; border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 84, 180, .13) 0%, transparent 64%);
+  background: radial-gradient(circle, rgba(255, 84, 180, .18) 0%, transparent 64%);
 }
 
-/* A full-viewport mix-blend-mode forces Chrome to keep the whole page in a
-   separate blend group and re-blend it on every composite. The scanlines are
-   drawn directly as translucent white instead, which looks the same over this
-   dark backdrop and lets the layer stay a plain paint. */
+/* Scanlines are painted as translucent white so the layer stays a plain paint
+   instead of forcing the whole viewport into a blend group. */
 .backdrop-scan {
   position: absolute; inset: 0;
   background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .028) 0 1px, transparent 1px 3px);
@@ -1204,22 +1191,71 @@ footer p { margin: 4px 0 0; color: var(--muted); letter-spacing: .04em; }
 }
 
 @media (max-width: 900px) {
-  .header { gap: 12px; height: auto; padding: 12px clamp(16px, 4vw, 32px) 0; flex-wrap: wrap; }
-  .brand { font-size: 15px; }
-  .brand small { font-size: 8.5px; letter-spacing: .16em; }
-  .mark { width: 36px; height: 36px; }
-  .clock { margin-left: auto; padding: 5px 9px; font-size: 12px; }
-  nav { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; gap: 2px; margin: 4px -4px 0; border-top: 1px solid var(--line); padding: 4px 0; }
+  /* Compact two-row bar: brand + clock on top, nav on the second line. The base
+     rule sets height: 84px, which must be released or the wrapped content is
+     stretched to the taller of the two, so height is dropped entirely here. */
+  .header {
+    height: auto; min-height: 0;
+    gap: 8px 12px;
+    padding: 8px clamp(14px, 4vw, 28px) 0;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .brand { font-size: 15px; gap: 9px; }
+  .brand small { font-size: 8.5px; letter-spacing: .16em; margin-top: 2px; }
+  .mark { width: 34px; height: 34px; }
+  .clock { margin-left: auto; padding: 4px 8px; font-size: 11px; gap: 6px; }
+  .clock small { font-size: 8.5px; }
+  nav {
+    order: 3; width: 100%;
+    overflow-x: auto; scrollbar-width: none;
+    gap: 1px; margin: 2px -4px 0;
+    border-top: 1px solid var(--line);
+    padding: 2px 0 4px;
+  }
   nav::-webkit-scrollbar { display: none; }
-  nav a { padding: 8px 10px; font-size: 12px; white-space: nowrap; }
+  nav a { padding: 7px 9px; font-size: 12px; white-space: nowrap; }
+  nav a::before { bottom: 2px; left: 9px; right: 9px; }
   .demo-section { grid-template-columns: 1fr; }
   .hud-side { display: none; }
 }
 
+/* On small screens the header wraps onto two rows, so it is taller. Once the
+   page scrolls it also needs a fully opaque backing: the aurora and the
+   fireflies animate immediately behind it and a translucent bar let their glow
+   bleed through the navigation labels, which is what made them hard to read. */
+@media (max-width: 760px) {
+  .header {
+    background: #060a13;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: 0 1px 0 rgba(60, 234, 255, .16);
+    transition: background .3s var(--ease), box-shadow .3s var(--ease);
+  }
+  .header.is-stuck {
+    background: #060a13;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .55), 0 1px 0 rgba(60, 234, 255, .22);
+  }
+  /* The bar itself must never inherit a fixed height on a wrapped layout. */
+  .header, .header.is-stuck { height: auto; }
+
+  /* Keep the backdrop lively on phones instead of washing it out. The ribbons
+     are scaled down with a smaller blur so the colour still reads on a narrow
+     screen without the cost of a viewport-wide gaussian. */
+  .aurora { opacity: .78; }
+  .aurora::before { width: 118vw; height: 74vw; left: -34vw; top: -12vw; filter: blur(46px); }
+  .aurora::after { width: 108vw; height: 70vw; right: -36vw; top: 22vh; filter: blur(46px); }
+  .aurora i { width: 100vw; height: 62vw; left: 0; bottom: 2vh; filter: blur(46px); }
+  /* Fewer dots, but each one large enough to actually see on a dense screen. */
+  .firefly:nth-child(n+15) { display: none; }
+  .firefly { box-shadow: 0 0 8px 2px var(--tint, #c6ff52), 0 0 18px 5px color-mix(in srgb, var(--tint, #c6ff52) 40%, transparent); }
+  .backdrop-glow { filter: blur(10px); }
+  /* Backdrop blur on scrolling panels is the costliest effect on mobile GPUs. */
+  .player, .player-tab, .player-panel, .card { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+}
+
 @media (max-width: 700px) {
   body { font-size: 15px; }
-  .header { background: rgba(5, 8, 15, .97); }
-  .header.is-stuck { background: #05080f; }
   .hero-title { font-size: clamp(38px, 11vw, 54px); }
   .hero-stats { gap: 22px; }
   .hero-stats b { font-size: 22px; }

@@ -142,21 +142,31 @@ setInterval(refresh,60000);
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   const tints=['#c6ff52','#3ceaff','#ffd166','#ff54b4','#8ef5ff','#a6ff8a'];
 
-  // Rough capability signal: memory, cores and screen size. Cheap and sync.
-  const lowPower=(navigator.hardwareConcurrency||4)<=4||(navigator.deviceMemory||8)<=4||window.innerWidth<760;
+  // Rough capability signal. Screen size is deliberately not part of it: a phone
+  // is not a weak device by definition, and treating it as one was what left the
+  // mobile backdrop almost empty.
+  const cores=navigator.hardwareConcurrency||4;
+  const memory=navigator.deviceMemory||8;
+  const lowPower=cores<=4||memory<=4;
   let built=0;
 
   function build(){
     layer.replaceChildren();
     if(reduce.matches)return;
     const area=window.innerWidth*window.innerHeight;
-    const cap=Math.min(lowPower?10:22,Math.round(area/64000));
-    const count=Math.max(6,cap);
+    // One dot per ~26k CSS pixels, so a phone still gets a visible field while a
+    // desktop gets a generous one. Floored so the effect never disappears.
+    const density=Math.round(area/26000);
+    const count=Math.max(10,Math.min(lowPower?16:26,density));
     const frag=document.createDocumentFragment();
+    // Mobile screens are dense and physically small, so the dots need to be
+    // bigger to read at all.
+    const sizeFloor=window.innerWidth<760?3.4:2.2;
+    const sizeRange=window.innerWidth<760?2.6:3;
     for(let i=0;i<count;i++){
       const dot=document.createElement('span');
       dot.className='firefly';
-      dot.style.setProperty('--size',(Math.random()*3+2.2).toFixed(1)+'px');
+      dot.style.setProperty('--size',(Math.random()*sizeRange+sizeFloor).toFixed(1)+'px');
       dot.style.setProperty('--tint',tints[i%tints.length]);
       dot.style.left=(Math.random()*100).toFixed(2)+'%';
       dot.style.top=(Math.random()*100).toFixed(2)+'%';
