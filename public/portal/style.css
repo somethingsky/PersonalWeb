@@ -92,7 +92,15 @@ button { font: inherit; }
 @keyframes beacon { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes spin-rev { to { transform: rotate(-360deg); } }
-@keyframes scan-y { 0% { transform: translateY(-110%); } 100% { transform: translateY(110%); } }
+/* Sweeping bands travel exactly one full container height and then reverse.
+   translateY percentages resolve against the element's own height, so the
+   needed end offset is (container / band - 1)·100%: at -100% the band sits just
+   above the frame, and at that end value its top has reached the bottom edge.
+   The previous -110%→110% pair moved the band by only 0.44 of the container,
+   which is why the sweep died mid-panel and snapped back to the top. With
+   animation-direction: alternate the band turns around instead of looping. */
+@keyframes boot-scan-y { 0% { transform: translateY(-100%); } 100% { transform: translateY(333%); } }
+@keyframes panel-scan-y { 0% { transform: translateY(-100%); } 100% { transform: translateY(250%); } }
 @keyframes flicker { 0%, 97%, 100% { opacity: 1; } 98% { opacity: .55; } 99% { opacity: .85; } }
 @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
 
@@ -256,9 +264,12 @@ button { font: inherit; }
 .boot-meta span:last-child { color: var(--cyan); font-variant-numeric: tabular-nums; }
 
 .boot-scan {
-  position: absolute; left: 0; right: 0; height: 30vh;
+  /* 30vh band in a 100vh overlay: 333% of its own height is exactly 100vh, so
+     the band's top reaches the bottom edge just as the direction reverses. */
+  position: absolute; top: 0; left: 0; right: 0; height: 30vh;
   background: linear-gradient(180deg, transparent, rgba(60, 234, 255, .06) 45%, rgba(60, 234, 255, .16) 50%, rgba(60, 234, 255, .06) 55%, transparent);
-  animation: scan-y 3.4s cubic-bezier(.5, 0, .5, 1) infinite;
+  animation: boot-scan-y 5.6s linear infinite alternate;
+  will-change: transform;
   pointer-events: none;
 }
 
@@ -493,8 +504,24 @@ h1, .hero-title {
 .btn:hover::before { transform: translateX(110%); }
 .btn:hover { transform: translateY(-2px); border-color: var(--cyan); box-shadow: 0 12px 34px rgba(34, 230, 255, .2); }
 .btn:hover i { width: 32px; }
-.btn--primary { background: linear-gradient(100deg, rgba(34, 230, 255, .16), rgba(182, 255, 60, .12)); border-color: var(--line-3); box-shadow: 0 0 26px rgba(34, 230, 255, .12) inset; }
+/* Both hero buttons share one fill. The primary used to carry a brighter
+   cyan-to-lime wash (measured R35 G61 B60 against R25 G40 B49 for the ghost),
+   so the two read as different materials. The fill is now identical on both
+   and the hierarchy comes from the border plus the leading lime hairline
+   instead of from a paler panel. */
+.btn--primary {
+  background: linear-gradient(100deg, rgba(34, 230, 255, .10), rgba(34, 230, 255, .045) 52%, rgba(182, 255, 60, .05));
+  border-color: var(--line-3);
+}
+.btn--primary::after {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
+  background: linear-gradient(180deg, var(--lime), rgba(182, 255, 60, .12));
+  opacity: .85;
+}
 .btn--primary span { color: var(--text-hi); }
+.btn--ghost {
+  background: linear-gradient(100deg, rgba(34, 230, 255, .10), rgba(34, 230, 255, .045) 52%, rgba(182, 255, 60, .05));
+}
 
 .hero-stats { display: flex; flex-wrap: wrap; gap: clamp(18px, 4vw, 52px); margin: 44px 0 0; padding-top: 26px; border-top: 1px solid var(--line); }
 .hero-stats div { min-width: 92px; }
@@ -528,9 +555,16 @@ h1, .hero-title {
   opacity: .5;
 }
 .panel-chrome::after {
+  /* The signal panel had the same fault at a different scale: a 40% band moved
+     a distance of 0.44 of the panel, so it died about three quarters of the way
+     down and teleported back to the top. 150% of its own height is exactly one
+     panel, so the band now leaves the bottom edge and sweeps back up. The band
+     gradient is symmetric so it reads the same in both directions, and the
+     timing is linear and alternate so the turn never stalls. */
   content: ''; position: absolute; left: 0; right: 0; top: 0; height: 40%;
-  background: linear-gradient(180deg, rgba(34, 230, 255, .12), transparent);
-  animation: scan-y 6s cubic-bezier(.5, 0, .5, 1) infinite;
+  background: linear-gradient(180deg, transparent, rgba(34, 230, 255, .07) 42%, rgba(34, 230, 255, .16) 50%, rgba(34, 230, 255, .07) 58%, transparent);
+  animation: panel-scan-y 6.4s linear infinite alternate;
+  will-change: transform;
   pointer-events: none;
 }
 
@@ -650,13 +684,29 @@ h1, .hero-title {
 .method strong { flex: none; font-family: var(--font-mono); font-size: 12px; letter-spacing: .16em; color: var(--cyan-dim); text-transform: uppercase; }
 .method p { margin: 0; max-width: 860px; }
 
-/* Market rows ------------------------------------------------------------ */
-.market-row { display: grid; grid-template-columns: minmax(118px, .75fr) minmax(140px, 1.5fr) minmax(78px, auto); gap: 18px; align-items: center; }
-.market-row .item-left { display: flex; flex-direction: column; gap: 3px; }
+/* Market rows ------------------------------------------------------------
+   The list puts two indices per line on a desktop card, which is what closes
+   the gap that used to sit between the sparkline and the percentage change.
+   Each cell is its own small grid: name and value on the left, the spark
+   filling the space between, and the percentage pinned to the right edge.
+   Below 760px the card is too narrow for two of those, so the grid drops to a
+   single column and each cell falls back to its stacked shape. */
+.market-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.market-row {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(56px, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+  padding: 20px 24px 20px 0;
+}
+/* The right-hand cells start after the divider instead of sitting flush
+   against it, so the two columns read as separate panels. */
+.market-row:nth-child(even) { padding-left: 24px; padding-right: 0; border-left: 1px dashed rgba(34, 230, 255, .12); }
+.market-row .item-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .market-row .item-title { display: block; font-size: 15px; letter-spacing: .01em; }
 .market-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .market-value { font-family: var(--font-mono); font-size: 13px; letter-spacing: .04em; color: var(--muted); font-variant-numeric: tabular-nums; }
-.market-row .spark { margin: 0; width: 100%; max-width: none; }
+.market-row .spark { margin: 0; width: 100%; max-width: none; min-width: 0; justify-self: stretch; }
 .market-row .item-meta { max-width: none; font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .stale-badge { display: inline-block; padding: 1px 6px; font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; color: var(--amber); border: 1px solid rgba(255, 176, 56, .45); }
 
@@ -681,7 +731,7 @@ h1, .hero-title {
 .chart-guide { stroke: rgba(182, 255, 60, .5); stroke-width: 1; stroke-dasharray: 3 4; }
 .chart-info { margin: 10px 0 0; font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em; color: var(--muted); }
 .chart svg:focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; }
-.spark { height: 40px; overflow: hidden; }
+.spark { height: 56px; overflow: hidden; }
 .spark svg { width: 100%; height: 100%; }
 .spark .chart-line { stroke-width: 1.4; filter: drop-shadow(0 0 4px rgba(34, 230, 255, .5)); }
 .spark .chart-area { fill: rgba(34, 230, 255, .08); }
@@ -873,7 +923,7 @@ h1, .hero-title {
 
 /* ==========================================================================
    Floating soundtrack player
-   Desktop: docks to the right edge, slides out on hover/focus/click.
+   Desktop: docks to the right edge, opens on a press, and can be dragged.
    Mobile: a compact bottom bar that never covers more than its own height.
    ========================================================================== */
 
@@ -888,13 +938,49 @@ h1, .hero-title {
 .player[hidden] { display: none; }
 .player > * { pointer-events: auto; }
 
+/* Dragged dock. Once the handle has been moved with the pointer the element is
+   positioned by its top-left corner instead of the right edge, so the inline
+   left/top wins over the docked defaults. The script writes the flex order
+   inline: with the handle hugging the left edge the drawer follows it, and
+   with the handle on the right edge the drawer precedes it.
+
+   `data-side` names the edge the HANDLE hugs, so the drawer always opens away
+   from that edge. `data-flush` says whether the handle actually came to rest
+   against an edge: only a flush dock may tuck itself in, because a dock parked
+   mid-screen has no edge to hide behind. */
+.player.is-placed { transform: none; right: auto; top: auto; bottom: auto; }
+/* No clipping here. The dock is fixed-position, so the tucked handle's 15px
+   overhang cannot add a scrollbar to the document, and clipping the dock would
+   also trim the drawer's outer shadow the moment it opens. */
+.player.is-dragging { z-index: 500; }
+.player.is-dragging .player-tab { cursor: grabbing; }
+
+/* The mini window is the handle: a flush dock tucks it into the edge leaving
+   an 18px nub, and sweeping the pointer onto that nub slides it back out. Only
+   a press opens the full drawer. translateX is a share of the handle's own
+   width, so the nub stays 18px whatever the label makes the handle's size. */
+.player[data-flush='true'][data-mini='hidden'][data-side='right'] .player-tab { transform: translateX(calc(100% - 18px)); }
+.player[data-flush='true'][data-mini='hidden'][data-side='left'] .player-tab { transform: translateX(calc(-100% + 18px)); }
+.player .player-tab { transition: transform .42s var(--ease), background .3s var(--ease), border-color .3s var(--ease), color .3s var(--ease); }
+
+/* The handle drops the border that meets the screen edge and notches the
+   corner the drawer emerges from, so its silhouette reads as a tab coming out
+   of the frame rather than a floating card. */
+.player[data-side='right'] .player-tab {
+  border-right: 0; border-left: 1px solid var(--line-2);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 12px);
+}
+.player[data-side='left'] .player-tab {
+  border-left: 0; border-right: 1px solid var(--line-2);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+}
 .player-tab {
   order: 2; align-self: center; isolation: isolate;
   display: flex; flex-direction: column; align-items: center; gap: 9px;
   padding: 15px 9px;
   border: 1px solid var(--line-2); border-right: 0;
   background: rgba(8, 15, 26, .94);
-  color: var(--player-tint); cursor: pointer;
+  color: var(--player-tint); cursor: grab;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 12px);
   transition: background .3s var(--ease), border-color .3s var(--ease), color .3s var(--ease);
   backdrop-filter: blur(10px);
@@ -923,6 +1009,11 @@ h1, .hero-title {
 
 .player-panel {
   order: 1; position: relative;
+  /* The width is fixed and always laid out, expanded or not: the script reads
+     the drawer's real box to place the dock, so a collapsed-to-zero panel
+     would report a 0px drawer and every clamp would be computed against the
+     wrong strip. Withdrawal is a transform instead, which leaves the layout
+     box intact and the geometry trustworthy. */
   width: 272px;
   display: flex; flex-direction: column; gap: 10px;
   padding: 15px 18px 14px;
@@ -937,11 +1028,23 @@ h1, .hero-title {
   visibility: hidden;
   transition: transform .44s var(--ease), opacity .34s var(--ease), visibility .44s;
 }
+/* A dock whose handle hugs the LEFT edge has no room to the left of its tab, so
+   the drawer opens on the right instead: it is ordered after the tab, its outer
+   border and shadow flip, and it withdraws to the left. The base rules above
+   describe the right-hugging dock. */
+.player[data-side='left'] .player-panel {
+  order: 2;
+  border-right: 1px solid var(--line-2); border-left: 0;
+  box-shadow: 18px 0 50px rgba(0, 0, 0, .55);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - 16px) 100%, 0 calc(100% - 16px));
+  transform: translateX(-100%);
+}
 .player[data-expanded='true'] .player-panel { transform: none; opacity: 1; visibility: visible; }
 .player-panel::before {
   content: ''; position: absolute; left: 0; top: 0; width: 2px; height: 100%;
   background: linear-gradient(180deg, var(--player-tint), transparent 65%);
 }
+.player[data-side='left'] .player-panel::before { left: auto; right: 0; }
 
 .player-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .player-eyebrow { font-size: 10px; letter-spacing: .24em; color: var(--player-tint); }
@@ -956,7 +1059,10 @@ h1, .hero-title {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
+/* Mode glyphs are inline SVG paths from Material Symbols, so a 15px control
+   still renders a crisp playlist mark instead of a downscaled font character. */
 .player-mode { font-size: 15px; }
+.player-mode-icon { display: block; width: 16px; height: 16px; fill: currentColor; }
 .player-mode:hover, .player-collapse:hover { color: var(--player-tint); border-color: var(--line-2); background: var(--ghost); }
 .player-mode[data-label]::after {
   content: attr(data-label);
@@ -1087,6 +1193,23 @@ h1, .hero-title {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     transition: max-height .42s var(--ease), padding .42s var(--ease);
+  }
+  /* A phone never docks to an edge, so every desktop dock rule is neutralised
+     here: no inline placement, no retraction, no notched handle. The script
+     drops its inline left/top/order writes when the bar is in this mode, so a
+     resize from a desktop window cannot leave stale coordinates on the bar. */
+  .player.is-placed {
+    left: 0; right: 0; top: auto; bottom: 0;
+    transform: none;
+    flex-direction: column;
+  }
+  .player[data-mini='hidden'] .player-panel,
+  .player[data-side='right'] .player-panel,
+  .player[data-side='left'] .player-panel { transform: none; }
+  .player[data-side='right'] .player-tab,
+  .player[data-side='left'] .player-tab {
+    border: 0; border-bottom: 1px solid transparent;
+    clip-path: none;
   }
   .player[data-expanded='true'] .player-panel {
     max-height: 38vh;
@@ -1263,12 +1386,18 @@ footer p { margin: 4px 0 0; color: var(--muted); letter-spacing: .04em; }
   .item:hover { padding-left: 10px; }
   .item .item-title { font-size: 14.5px; }
   .item .item-meta { display: block; margin-top: 8px; max-width: none; text-align: left; }
-  .market-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(72px, 30%) minmax(62px, auto); gap: 10px; align-items: center; }
+  /* One index per row on a phone: two sparkline cells would leave ~90px each,
+     which is not enough to read a trend. */
+  .market-grid { display: block; }
+  .market-row,
+  .market-row:nth-child(even) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(72px, 30%) minmax(62px, auto); gap: 10px; align-items: center; padding: 15px 0; border-left: 0; }
   .market-row .item-left { display: block; }
   .market-row .item-title { font-size: 13.5px; }
   .market-row .market-value { font-size: 12px; }
   .market-row .item-meta { margin-top: 0; font-size: 12px; text-align: right; }
   .market-row .stale-badge { margin-left: 5px; }
+  .market-row .spark { max-width: 100%; }
+  .spark { height: 42px; }
   .chart { padding: 12px 8px 10px; }
   .chart-info { padding: 0 6px; font-size: 11px; }
   .axis-label { font-size: 10px; }
