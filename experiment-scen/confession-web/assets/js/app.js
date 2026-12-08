@@ -1111,5 +1111,5 @@
   if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', boot);
   else boot();
 
-  w.Loveyue = { go: go, scenes: SCENES, get scene() { return current; } };
+  w.PersonalWeb = { go: go, scenes: SCENES, get scene() { return current; } };
 })(window, document);
