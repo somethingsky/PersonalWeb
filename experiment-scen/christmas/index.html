@@ -13,7 +13,7 @@
 <body>
   <main class="winter">
     <canvas class="landscape" aria-hidden="true"></canvas>
-    <div id="stage" tabindex="0" aria-label="互动圣诞树，按空格切换形态"></div>
+    <div id="stage" tabindex="0" aria-label="互动圣诞树，按方向键旋转，空格切换形态"></div>
     <header class="intro">
       <a class="back" href="/#lab">← 网页实验室</a>
       <h1>Merry<br>Christmas<span>✦</span></h1>
@@ -29,10 +29,11 @@
       </div>
     </div>
     <footer class="controls">
-      <button type="button" id="tour" aria-pressed="false" aria-label="启动自动演示" title="启动自动演示" disabled>▷</button>
       <p id="hint" aria-live="polite">正在载入粒子圣诞树…</p>
+      <p id="music-status" role="status" hidden></p>
       <a class="credits" href="https://github.com/lXiaoSel1/AI-Buddy/blob/5a3d8275e0eaa41991b4cae76e412ac8542d599d/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">角色立绘 · AI-Buddy</a>
-      <button type="button" id="music" aria-pressed="false" aria-label="播放音乐" title="播放音乐">♫</button>
+      <button type="button" id="music" aria-pressed="false" aria-label="播放音乐" title="播放 Sinos de Natal">♫</button>
+      <audio id="soundtrack" src="/audio/sinos-de-natal.mp3" preload="none" loop></audio>
     </footer>
     <noscript><p class="error">请启用 JavaScript 体验互动场景。</p></noscript>
   </main>

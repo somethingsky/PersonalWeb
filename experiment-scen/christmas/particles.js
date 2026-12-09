@@ -27,13 +27,13 @@ function field({count, point, opacity = 1, reveal = 0, fall = 0, soft = 0, motio
       time:{value:0}, morph:{value:0}, pixels:{value:1}, flash:{value:0},
       opacity:{value:opacity}, reveal:{value:reveal}, fall:{value:fall}, soft:{value:soft},
       motion:{value:motion}, panorama:{value:panorama}, viewportSpread:{value:1},
-      relight:{value:0}, garland:{value:0},
+      relight:{value:0}, garland:{value:0}, musicPulse:{value:0},
     },
     vertexShader:`
       attribute vec3 destination, tint;
       attribute float diameter, seed;
       uniform float time, morph, pixels, flash, opacity, reveal, fall;
-      uniform float motion, panorama, viewportSpread, relight, garland;
+      uniform float motion, panorama, viewportSpread, relight, garland, musicPulse;
       varying vec3 hue;
       varying float glow, sparkle;
       void main() {
@@ -66,6 +66,14 @@ function field({count, point, opacity = 1, reveal = 0, fall = 0, soft = 0, motio
         glow *= 1. + relight * (1.-t) * (.18+.6*garland);
         sparkle = step(.96,seed) * twinkle;
         hue = mix(tint, vec3(1., .74, .35), .21 * flash * t);
+        if (garland > .5) {
+          float trail = fract(time * .54 - position.y * .31);
+          float comet = smoothstep(0., .038, trail) * exp(-11. * trail);
+          glow *= .77 + comet * (2.7 + musicPulse * 2.3);
+          sparkle += comet * .8;
+          hue = mix(hue, vec3(1., .72, .27), min(1., comet * 1.8));
+          gl_PointSize *= 1. + comet * .59;
+        }
       }`,
     fragmentShader:`
       uniform float soft;

@@ -89,7 +89,7 @@ export function createPhotos(scene, anisotropy) {
   const frames = characters.map(character => makePhoto(character, geometry, edge, auraTexture, anisotropy));
   const meshes = frames.map(photo => photo.frame);
   scene.add(...meshes);
-  const ray = new THREE.Raycaster();
+  const hits = [];
   const near = new THREE.Vector3();
   const orbit = new THREE.Vector3(), first = new THREE.Vector3(), second = new THREE.Vector3();
   const right = new THREE.Vector3(), up = new THREE.Vector3(), forward = new THREE.Vector3();
@@ -100,10 +100,11 @@ export function createPhotos(scene, anisotropy) {
   return {
     count:frames.length,
     name:index=>frames[index].name,
-    pick(pointer, camera) {
-      ray.setFromCamera(pointer, camera);
-      const hit = ray.intersectObjects(meshes)[0];
-      return hit ? meshes.indexOf(hit.object) : -1;
+    pick(ray) {
+      hits.length = 0;
+      ray.intersectObjects(meshes, false, hits);
+      const hit = hits[0];
+      return hit && {index: meshes.indexOf(hit.object), distance: hit.distance};
     },
     draw(camera, time, yaw, expanded, selected, hovering, delta, reduced) {
       const narrow = camera.aspect < .85;
@@ -132,7 +133,7 @@ export function createPhotos(scene, anisotropy) {
         }
         const highlight = index === hovering && !focused ? 1 : 0;
         photo.hover = reduced ? highlight : THREE.MathUtils.damp(photo.hover,highlight,8,delta);
-        const angle = index / frames.length * Math.PI * 2 + yaw * .78 + time * .18 + expanded * .55;
+        const angle = index / frames.length * Math.PI * 2 - yaw + time * .14 + expanded * .55;
         const band = Math.floor(index / 2);
         const orbitX = Math.cos(angle) * (xRadius + expanded * spread);
         const orbitY = (narrow ? 2.2 : 1.95) + band * 1.76 + Math.sin(time * .8 + index * 2) * .22;

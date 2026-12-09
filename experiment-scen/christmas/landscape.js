@@ -1,115 +1,238 @@
-const ridge = [
-  [[0,.81],[.065,.71],[.11,.62],[.155,.72],[.21,.65],[.25,.72],[.32,.60],
-   [.38,.70],[.43,.66],[.53,.76],[.62,.68],[.68,.72],[.75,.58],[.82,.68],
-   [.87,.62],[.94,.73],[1,.66]],
-  [[0,.76],[.08,.69],[.12,.76],[.19,.73],[.26,.83],[.34,.77],[.48,.84],
-   [.63,.80],[.72,.84],[.81,.74],[.86,.78],[.93,.68],[1,.79]],
+import {silence} from './music.js';
+
+const ridges = [
+  {
+    points: [[0,.70],[.09,.62],[.137,.65],[.205,.57],[.25,.64],[.302,.59],[.39,.71],[.47,.65],
+      [.53,.68],[.64,.60],[.695,.65],[.788,.53],[.848,.62],[.911,.57],[1,.68]],
+    crest: '#42648e', base: '#11233d', snow: '#8aaac7', shade: '#436389',
+  },
+  {
+    points: [[0,.76],[.073,.70],[.131,.58],[.176,.70],[.22,.64],[.266,.73],[.348,.60],[.397,.67],
+      [.444,.65],[.53,.77],[.618,.73],[.683,.68],[.743,.55],[.791,.61],[.842,.72],[.927,.64],[1,.73]],
+    crest: '#385c81', base: '#0a172c', snow: '#a5bfda', shade: '#35597e',
+  },
+  {
+    points: [[0,.81],[.09,.75],[.146,.77],[.225,.71],[.283,.77],[.352,.74],[.41,.81],[.51,.86],
+      [.60,.83],[.655,.76],[.703,.79],[.775,.74],[.83,.78],[.905,.69],[.943,.735],[1,.75]],
+    crest: '#1e3855', base: '#060d20', snow: '#6886a8', shade: '#274765',
+  },
 ];
 
 export function landscape(canvas) {
   const context = canvas.getContext('2d');
-  const mountains = document.createElement('canvas');
-  const terrain = mountains.getContext('2d');
+  const plate = document.createElement('canvas');
+  const terrain = plate.getContext('2d');
   let width = 0, height = 0, ratio = 1;
+  let contours = [], ice = [];
   let seed = 145;
   const random = () => ((seed = Math.imul(1664525, seed) + 1013904223 | 0) >>> 0) / 4294967296;
-  const stars = Array.from({length: 520}, () => [random(), random() * .78, random(), random(), random()]);
+  const stars = Array.from({length: 410}, () => [random(), random() * .67, random(), random()]);
 
-  function resize() {
-    const box = canvas.getBoundingClientRect();
-    width = box.width;
-    height = box.height;
-    ratio = Math.min(devicePixelRatio, 1.5);
-    canvas.width = mountains.width = Math.max(1, Math.round(width * ratio));
-    canvas.height = mountains.height = Math.max(1, Math.round(height * ratio));
-    terrain.setTransform(ratio,0,0,ratio,0,0);
-    for (const [index, peaks] of ridge.entries()) {
-      const profile = peaks.map(([x,y]) => [x * width, y * height]);
-      const gradient = terrain.createLinearGradient(0,height*.56,0,height);
-      gradient.addColorStop(0,index ? '#10335f' : '#254c86');
-      gradient.addColorStop(1,'#05091a');
-      terrain.fillStyle = gradient;
-      terrain.beginPath();
-      profile.forEach(([x,y]) => terrain.lineTo(x,y));
-      terrain.lineTo(width,height);
-      terrain.lineTo(0,height);
-      terrain.fill();
-
-      for (let i=1; i<profile.length-1; i++) {
-        const [x,y] = profile[i];
-        if (y >= Math.min(profile[i-1][1],profile[i+1][1])) continue;
-        const [left,ly] = profile[i-1], [right,ry] = profile[i+1];
-        const snow = terrain.createLinearGradient(0,y,0,y+height*.13);
-        snow.addColorStop(0,index ? '#5186b6' : '#8fb6dd');
-        snow.addColorStop(1,'#17376314');
-        terrain.fillStyle = snow;
-        terrain.beginPath();
-        terrain.moveTo(x,y);
-        terrain.lineTo(x+(right-x)*.53,y+(ry-y)*.53);
-        terrain.lineTo(x+width*.008,y+height*.026);
-        terrain.lineTo(x-width*.012,y+height*.04);
-        terrain.lineTo(x+(left-x)*.58,y+(ly-y)*.58);
-        terrain.fill();
-      }
+  function paintSky() {
+    const sky = terrain.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, '#030517');
+    sky.addColorStop(.48, '#0a1834');
+    sky.addColorStop(.72, '#1a3557');
+    sky.addColorStop(1, '#111f3d');
+    terrain.fillStyle = sky;
+    terrain.fillRect(0, 0, width, height);
+    for (const [x, y, size] of stars) {
+      terrain.fillStyle = `rgba(200,231,255,${.07 + size * .24})`;
+      terrain.fillRect(x * width, y * height, .60 + size * 1.2, .60 + size * 1.2);
     }
   }
 
-  function draw(time, flash=0, gpuAurora=false) {
-    context.setTransform(ratio,0,0,ratio,0,0);
-    const sky = context.createLinearGradient(0,0,0,height);
-    sky.addColorStop(0,'#030514');
-    sky.addColorStop(.62,'#0d2245');
-    sky.addColorStop(1,'#14213f');
-    context.fillStyle = sky;
-    context.fillRect(0,0,width,height);
-    for (const [x,y,size,phase,frequency] of stars) {
-      const pulse = .56+.44*Math.sin(time*(.32+frequency*2.4)+phase*24);
-      context.fillStyle = 'rgba(200,231,255,' + (.10+size*.57*pulse) + ')';
-      const diameter = .62+size*1.64;
-      context.fillRect(x*width,y*height,diameter,diameter);
-      if(size>.986){
-        context.fillRect(x*width-2,y*height+.55,5,1);
-        context.fillRect(x*width+.55,y*height-2,1,5);
+  function paintPeak([x, y], [left, ly], [right, ry], layer, index) {
+    const drop = height * (.108 + .022 * (index % 4));
+    const snow = terrain.createLinearGradient(x, y, x, y + drop);
+    snow.addColorStop(0, layer.snow);
+    snow.addColorStop(1, layer.snow + '00');
+    const leftRun = (x - left) * .75;
+    const rightRun = (right - x) * .77;
+    const centralRidge = x + rightRun * .13;
+    terrain.fillStyle = snow;
+    terrain.beginPath();
+    terrain.moveTo(x, y);
+    terrain.lineTo(x - leftRun, y + (ly - y) * .75);
+    terrain.lineTo(x - leftRun * .27, y + drop * .46);
+    terrain.lineTo(x - leftRun * .39, y + drop * .83);
+    terrain.lineTo(centralRidge, y + drop * .51);
+    terrain.lineTo(x + rightRun * .16, y + drop * .25);
+    terrain.closePath();
+    terrain.fill();
+
+    const shadow = terrain.createLinearGradient(x, y, x + rightRun * .43, y + drop);
+    shadow.addColorStop(0, layer.shade);
+    shadow.addColorStop(1, layer.shade + '00');
+    terrain.fillStyle = shadow;
+    terrain.beginPath();
+    terrain.moveTo(x, y);
+    terrain.lineTo(x + rightRun, y + (ry - y) * .77);
+    terrain.lineTo(x + rightRun * .54, y + drop * .57);
+    terrain.lineTo(x + rightRun * .63, y + drop * .98);
+    terrain.lineTo(centralRidge, y + drop * .51);
+    terrain.lineTo(x + rightRun * .16, y + drop * .25);
+    terrain.fill();
+
+    terrain.strokeStyle = layer.snow + '38';
+    terrain.lineWidth = .8;
+    for (let seam = 1; seam <= 3; seam++) {
+      terrain.beginPath();
+      terrain.moveTo(x - leftRun * .13 * seam, y + (ly - y) * .10 * seam);
+      terrain.lineTo(x - leftRun * .23 * seam, y + drop * (.34 + .07 * seam));
+      terrain.lineTo(x - leftRun * (.11 + .17 * seam), y + drop * (.77 + .04 * seam));
+      terrain.stroke();
+    }
+  }
+
+  function paintRidge(layer, layerIndex) {
+    // Crop a wider landscape on phones so peaks retain their proportions.
+    const span = Math.max(width, height * .89);
+    const left = (width - span) / 2;
+    const profile = layer.points.map(([x, y]) => [left + x * span, y * height]);
+    const trace = new Path2D();
+    trace.moveTo(...profile[0]);
+    for (let index = 1; index < profile.length; index++) {
+      const [x, y] = profile[index];
+      const [px, py] = profile[index - 1];
+      for (let step = 1; step < 7; step++) {
+        const mix = step / 7;
+        const nudge = (random() - .5) * height * .012 * Math.sin(mix * Math.PI);
+        trace.lineTo(px + (x - px) * mix, py + (y - py) * mix + nudge);
+      }
+      trace.lineTo(x, y);
+    }
+    const silhouette = new Path2D(trace);
+    silhouette.lineTo(left + span, height);
+    silhouette.lineTo(left, height);
+    silhouette.closePath();
+    const fill = terrain.createLinearGradient(0, height * .52, 0, height * .98);
+    fill.addColorStop(0, layer.crest);
+    fill.addColorStop(.93, layer.base);
+    terrain.fillStyle = fill;
+    terrain.fill(silhouette);
+
+    terrain.save();
+    terrain.clip(silhouette);
+    for (let index = 1; index < profile.length - 1; index++) {
+      const peak = profile[index];
+      if (peak[1] >= Math.min(profile[index - 1][1], profile[index + 1][1])) continue;
+      paintPeak(peak, profile[index - 1], profile[index + 1], layer, index);
+      if (layerIndex === 0 || peak[0] < 0 || peak[0] > width) continue;
+      for (let particle = 0; particle < 7; particle++) {
+        ice.push([peak[0] + (random() - .5) * span * .033, peak[1] + (random() - .3) * height * .029,
+          random(), (random() - .5) * span * .028]);
       }
     }
+    terrain.restore();
+    terrain.lineWidth = .65;
+    terrain.strokeStyle = layer.snow + '57';
+    terrain.stroke(trace);
+    if (layerIndex > 0) contours.push({trace, silhouette});
+  }
 
+  function resize() {
+    const box = canvas.getBoundingClientRect();
+    width = Math.max(1, box.width);
+    height = Math.max(1, box.height);
+    ratio = Math.min(devicePixelRatio || 1, 1.5, Math.max(1, Math.sqrt(3_800_000 / (width * height))));
+    canvas.width = plate.width = Math.max(1, Math.round(width * ratio));
+    canvas.height = plate.height = Math.max(1, Math.round(height * ratio));
+    terrain.setTransform(ratio, 0, 0, ratio, 0, 0);
+    contours = [];
+    ice = [];
+    seed = 15219;
+    paintSky();
+    ridges.forEach(paintRidge);
+  }
+
+  function paintMist(time, rhythm) {
+    for (let index = 0; index < 3; index++) {
+      const x = width * (.15 + index * .35 + Math.sin(time * .11 + index) * .050);
+      const depth = height * (.69 + index % 2 * .089 - rhythm.mids * .021);
+      const reach = Math.max(width * .24, height * .24);
+      context.save();
+      context.translate(x, depth);
+      context.scale(1, .20 + rhythm.bass * .045);
+      const mist = context.createRadialGradient(0, 0, 0, 0, 0, reach);
+      mist.addColorStop(0, `rgba(67,151,200,${.17 + rhythm.bass * .24 + rhythm.pulse * .15})`);
+      mist.addColorStop(.55, 'rgba(57,114,161,.12)');
+      mist.addColorStop(1, 'rgba(42,86,127,0)');
+      context.fillStyle = mist;
+      context.fillRect(-reach, -reach, reach * 2, reach * 2);
+      context.restore();
+    }
+  }
+
+  function paintIce(time, rhythm) {
+    const glow = rhythm.bass * .45 + rhythm.mids * .16 + rhythm.pulse * .62;
+    if (glow < .012) return;
+    const range = width * (.14 + rhythm.bass * .26);
+    for (const [index, {trace, silhouette}] of contours.entries()) {
+      const center = width * (.5 + Math.sin(time * .64 + index * 2.2) * .37);
+      const beam = context.createLinearGradient(center - range, 0, center + range, 0);
+      beam.addColorStop(0, 'rgba(101,200,255,0)');
+      beam.addColorStop(.32, `rgba(69,171,255,${glow * .59})`);
+      beam.addColorStop(.60, `rgba(147,240,255,${glow})`);
+      beam.addColorStop(.75, `rgba(121,246,224,${glow * .63})`);
+      beam.addColorStop(1, 'rgba(93,229,231,0)');
+      context.strokeStyle = beam;
+      context.lineJoin = 'round';
+      context.save();
+      context.clip(silhouette);
+      context.globalAlpha = .43;
+      context.lineWidth = height * (.012 + rhythm.pulse * .017);
+      context.stroke(trace);
+      context.restore();
+      context.lineWidth = 1.05 + rhythm.treble * .75;
+      context.stroke(trace);
+    }
+    for (const [x, y, offset, drift] of ice) {
+      const age = (time * .24 + offset) % 1;
+      const sx = x + drift * age;
+      const sy = y - age * height * (.053 + rhythm.treble * .036);
+      const size = .8 + offset * 1.5 + rhythm.pulse;
+      const alpha = Math.sin(age * Math.PI) * (rhythm.treble * .72 + rhythm.pulse * .36);
+      context.fillStyle = `rgba(172,235,255,${alpha})`;
+      context.fillRect(sx, sy, size, size);
+    }
+  }
+
+  function draw(time, flash = 0, gpuAurora = false, rhythm = silence) {
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.drawImage(plate, 0, 0, width, height);
+    for (let index = 0; index < stars.length; index += 3) {
+      const [x, y, size, phase] = stars[index];
+      if (y > .51) continue;
+      const pulse = .5 + .5 * Math.sin(time * (.38 + size * 1.8) + phase * 24);
+      context.fillStyle = `rgba(209,238,255,${size * pulse * .54})`;
+      context.fillRect(x * width, y * height, .7 + size * 1.65, .7 + size * 1.65);
+    }
+
+    context.globalCompositeOperation = 'screen';
     if (!gpuAurora) {
-      const aurora = context.createLinearGradient(0,height*.16,width,height*.48);
-      aurora.addColorStop(0,'#154e9600');
-      aurora.addColorStop(.48,'#20629246');
-      aurora.addColorStop(1,'#10358400');
+      const aurora = context.createLinearGradient(0, height * .12, 0, height * .56);
+      aurora.addColorStop(0, '#154e9600');
+      aurora.addColorStop(.55, '#20629246');
+      aurora.addColorStop(1, '#10358400');
       context.fillStyle = aurora;
-      context.fillRect(0,0,width,height*.65);
+      context.fillRect(0, 0, width, height * .56);
+    }
+    paintMist(time, rhythm);
+    paintIce(time, rhythm);
+    if (flash > .001) {
+      context.save();
+      context.translate(width * .5, height * .80);
+      context.scale(1, .41);
+      const extent = Math.max(width * .31, height * .22);
+      const flare = context.createRadialGradient(0, 0, 0, 0, 0, extent);
+      flare.addColorStop(0, `rgba(255,202,124,${flash * .60})`);
+      flare.addColorStop(1, 'rgba(255,176,73,0)');
+      context.fillStyle = flare;
+      context.fillRect(-extent, -extent, extent * 2, extent * 2);
+      context.restore();
     }
     context.globalCompositeOperation = 'source-over';
-    context.drawImage(mountains,0,0,width,height);
-    context.globalCompositeOperation='screen';
-    for (let index=0;index<3;index++){
-      const x=width*(.17+index*.33+Math.sin(time*.11+index)*.045);
-      context.save();
-      context.translate(x,height*(.69+index%2*.08));
-      context.scale(1,.15);
-      const mist=context.createRadialGradient(0,0,0,0,0,width*.29);
-      mist.addColorStop(0,'#518ac447');
-      mist.addColorStop(.56,'#385e8c2b');
-      mist.addColorStop(1,'#274b6d00');
-      context.fillStyle=mist;
-      context.fillRect(-width*.29,-width*.29,width*.58,width*.58);
-      context.restore();
-    }
-    if(flash>.001){
-      context.save();
-      context.translate(width*.5,height*.80);
-      context.scale(1,.41);
-      const extent=Math.max(width*.31,height*.22);
-      const flare=context.createRadialGradient(0,0,0,0,0,extent);
-      flare.addColorStop(0,'rgba(255,202,124,'+flash*.60+')');
-      flare.addColorStop(1,'rgba(255,176,73,0)');
-      context.fillStyle=flare;
-      context.fillRect(-extent,-extent,extent*2,extent*2);
-      context.restore();
-    }
-    context.globalCompositeOperation='source-over';
   }
   return {resize, draw};
 }

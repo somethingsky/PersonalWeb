@@ -1,62 +1,67 @@
-// The public-domain Jingle Bells chorus, played with a soft synthetic bell.
-const notes = [
-  [64,1],[64,1],[64,2],[64,1],[64,1],[64,2],[64,1],[67,1],[60,1.5],[62,.5],[64,4],
-  [65,1],[65,1],[65,1.5],[65,.5],[65,1],[64,1],[64,1],[64,.5],[64,.5],
-  [64,1],[62,1],[62,1],[64,1],[62,2],[67,2],
-  [64,1],[64,1],[64,2],[64,1],[64,1],[64,2],[64,1],[67,1],[60,1.5],[62,.5],[64,4],
-  [65,1],[65,1],[65,1.5],[65,.5],[65,1],[64,1],[64,1],[64,.5],[64,.5],
-  [67,1],[67,1],[65,1],[62,1],[60,4],[null,6],
-];
+export const silence = {bass: 0, mids: 0, treble: 0, pulse: 0};
 
-export function winterMusic() {
-  let audio, timer, master;
-  let noteIndex = 0, next = 0;
+export function winterMusic(media) {
+  let context, analyser, spectrum, bands;
+  let bassAverage = 0;
+  const levels = {...silence};
+  media.volume = .68;
 
-  function schedule() {
-    if (next < audio.currentTime) next = audio.currentTime + .03;
-    while (next < audio.currentTime + .22) {
-      const [pitch, duration] = notes[noteIndex];
-      if (pitch !== null) {
-        const bell = audio.createOscillator();
-        const overtone = audio.createOscillator();
-        const overtoneLevel = audio.createGain();
-        const envelope = audio.createGain();
-        const frequency = 440 * Math.pow(2, (pitch - 69) / 12);
-        bell.frequency.value = frequency;
-        overtone.frequency.value = frequency * 2.01;
-        overtoneLevel.gain.value = .20;
-        envelope.gain.setValueAtTime(.001, next);
-        envelope.gain.exponentialRampToValueAtTime(.13, next + .018);
-        envelope.gain.exponentialRampToValueAtTime(.001, next + 1.2);
-        bell.connect(envelope);
-        overtone.connect(overtoneLevel).connect(envelope);
-        envelope.connect(master);
-        for (const voice of [bell, overtone]) {
-          voice.start(next);
-          voice.stop(next + 1.21);
-        }
-      }
-      next += duration * .34;
-      noteIndex = (noteIndex + 1) % notes.length;
-    }
+  function connect() {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext || context) return;
+    context = new AudioContext();
+    analyser = context.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.minDecibels = -77;
+    analyser.maxDecibels = -22;
+    analyser.smoothingTimeConstant = .56;
+    const hzPerBin = context.sampleRate / analyser.fftSize;
+    bands = [[48, 190], [190, 1850], [1850, 7200]].map(([low, high]) => [
+      Math.ceil(low / hzPerBin), Math.min(analyser.frequencyBinCount, Math.ceil(high / hzPerBin)),
+    ]);
+    spectrum = new Uint8Array(analyser.frequencyBinCount);
+    context.createMediaElementSource(media).connect(analyser);
+    analyser.connect(context.destination);
   }
 
-  return {async toggle() {
-    if (timer) {
-      clearInterval(timer);
-      timer = undefined;
-      master.disconnect();
-      await audio.suspend();
-      return false;
-    }
-    audio ??= new AudioContext();
-    await audio.resume();
-    master = audio.createGain();
-    master.gain.value = .43;
-    master.connect(audio.destination);
-    next = audio.currentTime + .06;
-    schedule();
-    timer = setInterval(schedule, 100);
-    return true;
-  }};
+  function energy([start, end]) {
+    let sum = 0;
+    for (let index = start; index < end; index++) sum += spectrum[index] * spectrum[index];
+    return Math.sqrt(sum / Math.max(1, end - start)) / 255;
+  }
+
+  function ease(from, to, rate, delta) {
+    return from + (to - from) * (1 - Math.exp(-rate * delta));
+  }
+
+  return {
+    async play() {
+      connect();
+      if (media.error) media.load();
+      // Both calls stay in the click gesture, including on browsers that gate Web Audio.
+      const resume = context?.resume();
+      try {
+        await Promise.all([media.play(), resume]);
+      } catch (error) {
+        if (error.name !== 'AbortError') media.pause();
+        throw error;
+      }
+    },
+    sample(delta) {
+      let bass = 0, mids = 0, treble = 0;
+      if (analyser && context.state === 'running' && !media.paused && media.readyState >= 2) {
+        analyser.getByteFrequencyData(spectrum);
+        bass = energy(bands[0]);
+        mids = energy(bands[1]);
+        treble = energy(bands[2]);
+      }
+      bassAverage = ease(bassAverage, bass, 2.8, delta);
+      const onset = Math.min(1, Math.max(0, (bass - bassAverage - .035) * 4.2));
+      levels.bass = ease(levels.bass, bass, bass > levels.bass ? 14 : 5, delta);
+      levels.mids = ease(levels.mids, mids, 8, delta);
+      levels.treble = ease(levels.treble, treble, 10, delta);
+      levels.pulse = ease(levels.pulse, onset, onset > levels.pulse ? 19 : 5.5, delta);
+      return levels;
+    },
+  };
 }

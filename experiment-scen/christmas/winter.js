@@ -7,8 +7,9 @@ const hint = document.querySelector('#hint');
 const navigation = document.querySelector('#photo-controls');
 const countdown = document.querySelector('#countdown');
 const music = document.querySelector('#music');
-const tour = document.querySelector('#tour');
-const treeHint = '轻点散开 · 点相框看立绘 · 拖动旋转 · 双指或滚轮缩放';
+const audio = document.querySelector('#soundtrack');
+const musicStatus = document.querySelector('#music-status');
+const sceneHint = '拖动旋转 · 滚轮或双指缩放 · 点装饰或相框';
 
 function updateCountdown() {
   const now = Date.now();
@@ -27,39 +28,38 @@ function updateCountdown() {
 updateCountdown();
 setInterval(updateCountdown, 1000);
 
-const soundtrack = winterMusic();
+const soundtrack = winterMusic(audio);
+function updateMusicButton() {
+  const playing = !audio.paused;
+  music.setAttribute('aria-pressed', String(playing));
+  music.setAttribute('aria-label', playing ? '暂停音乐' : '播放音乐');
+  music.title = (playing ? '暂停' : '播放') + ' Sinos de Natal';
+}
+function showMusicError() {
+  updateMusicButton();
+  musicStatus.textContent = '暂时无法播放 Sinos de Natal';
+  musicStatus.hidden = false;
+}
+audio.addEventListener('play', updateMusicButton);
+audio.addEventListener('pause', updateMusicButton);
+audio.addEventListener('error', showMusicError);
+window.addEventListener('pagehide', () => audio.pause());
 music.addEventListener('click', async () => {
-  stopTour();
-  music.disabled = true;
+  if (!audio.paused) {
+    audio.pause();
+    return;
+  }
+  musicStatus.hidden = true;
   try {
-    const playing = await soundtrack.toggle();
-    const label = playing ? '关闭音乐' : '播放音乐';
-    music.setAttribute('aria-pressed', String(playing));
-    music.setAttribute('aria-label', label);
-    music.title = label;
-  } catch {
-    hint.textContent = '当前浏览器无法播放音乐';
-  } finally {
-    music.disabled = false;
+    await soundtrack.play();
+  } catch (error) {
+    if (error.name !== 'AbortError') showMusicError();
   }
 });
 
 let scene;
 let expanded = false;
 let selected = -1;
-let nextPhoto = 0;
-let arriving = false;
-let tourTime = null;
-let cue = 0;
-const cycle = 30;
-const cues = [
-  {time:5.7,expanded:true},
-  {time:8.7,expanded:true,photo:0},
-  {time:13.2,expanded:true,photo:1},
-  {time:17.6,expanded:true,photo:2},
-  {time:21.8,expanded:true},
-  {time:24.0,expanded:false},
-];
 const previousButton = document.querySelector('#previous');
 const nextButton = document.querySelector('#next');
 const closeButton = document.querySelector('#close-photo');
@@ -74,7 +74,7 @@ function renderState() {
   if (selected >= 0) {
     hint.textContent = scene.photoName(selected) + ' · ' + (selected + 1) + ' / ' + scene.photoCount + ' · 用右侧箭头切换，点空白处关闭';
   } else {
-    hint.textContent = expanded ? '点击漂浮相框查看立绘 · 点击空白处聚合' : treeHint;
+    hint.textContent = sceneHint + (expanded ? ' · 点空白处聚合' : ' · 点空白处散开');
   }
 }
 
@@ -84,34 +84,9 @@ function setView(scattered, index=-1) {
   renderState();
 }
 
-function setTourControl(active) {
-  const label = active ? '暂停自动演示' : '启动自动演示';
-  tour.textContent = active ? 'Ⅱ' : '▷';
-  tour.setAttribute('aria-pressed', String(active));
-  tour.setAttribute('aria-label', label);
-  tour.title = label;
-}
-
-function startTour() {
-  arriving = false;
-  tourTime = 0;
-  cue = 0;
-  setTourControl(true);
-  setView(false);
-}
-
-function stopTour() {
-  arriving = false;
-  if (tourTime === null) return;
-  tourTime = null;
-  setTourControl(false);
-}
-
 function focusPhoto(index) {
-  arriving = false;
   const photo = (index + scene.photoCount) % scene.photoCount;
-  nextPhoto = (photo + 1) % scene.photoCount;
-  setView(true,photo);
+  setView(expanded, photo);
 }
 
 function closePhoto() {
@@ -123,7 +98,6 @@ function closePhoto() {
 
 function toggleTree() {
   if (navigation.contains(document.activeElement)) morph.focus();
-  arriving = !expanded;
   setView(!expanded);
 }
 
@@ -133,63 +107,36 @@ function clickScene(index) {
   else toggleTree();
 }
 
-function advance(delta, amount) {
-  if (tourTime === null) {
-    if (arriving && amount>=.88) focusPhoto(nextPhoto);
-    return;
-  }
-  tourTime += delta;
-  if (tourTime>=cycle) {
-    tourTime -= cycle;
-    cue=0;
-  }
-  while (cue<cues.length && tourTime>=cues[cue].time) {
-    const step=cues[cue++];
-    setView(step.expanded, step.photo ?? -1);
-  }
-}
-
-function manual(action) {
-  return event => {
-    stopTour();
-    action(event);
-  };
-}
-
 try {
   const backdrop = landscape(document.querySelector('.landscape'));
   backdrop.resize();
   backdrop.draw(0);
   const {createScene} = await import('./scene.js');
-  scene = createScene(stage, backdrop, {onClick:clickScene,onInput:stopTour,onFrame:advance});
+  scene = createScene(stage, backdrop, {onClick: clickScene, sampleMusic: soundtrack.sample});
   morph.disabled = false;
-  tour.disabled = false;
-  tour.addEventListener('click', () => tourTime === null ? startTour() : stopTour());
-  morph.addEventListener('click', manual(toggleTree));
-  previousButton.addEventListener('click', manual(() => focusPhoto(selected - 1)));
-  nextButton.addEventListener('click', manual(() => focusPhoto(selected + 1)));
-  closeButton.addEventListener('click', manual(closePhoto));
+  morph.addEventListener('click', toggleTree);
+  previousButton.addEventListener('click', () => focusPhoto(selected - 1));
+  nextButton.addEventListener('click', () => focusPhoto(selected + 1));
+  closeButton.addEventListener('click', closePhoto);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Tab') stopTour();
-    if (event.key === 'Escape') {
-      stopTour();
-      closePhoto();
-    }
+    if (event.key === 'Escape') closePhoto();
     if (selected >= 0 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault();
-      stopTour();
       focusPhoto(selected + (event.key === 'ArrowLeft' ? -1 : 1));
     }
-    if (event.target === stage && (event.key === ' ' || event.key === 'Enter')) {
+    if (event.target !== stage || event.defaultPrevented) return;
+    if (event.key === ' ' || event.key === 'Enter') {
       event.preventDefault();
-      stopTour();
       clickScene(-1);
     }
+    if (event.key.startsWith('Arrow')) {
+      const horizontal = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
+      const vertical = Number(event.key === 'ArrowUp') - Number(event.key === 'ArrowDown');
+      event.preventDefault();
+      scene.rotate(horizontal, vertical);
+    }
   });
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  reduce.addEventListener('change',event=>{if(event.matches) stopTour()});
-  if (reduce.matches) renderState();
-  else startTour();
+  renderState();
 } catch (error) {
   console.error(error);
   hint.textContent = '此浏览器暂时无法运行 3D 场景';

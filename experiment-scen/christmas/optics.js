@@ -9,6 +9,7 @@ const quadVertex = `
 
 const auroraFragment = `
   uniform float time, aspect;
+  uniform vec4 rhythm;
   varying vec2 screenUV;
 
   vec3 curtain(vec2 p, float phase, float height, vec3 tint) {
@@ -17,24 +18,27 @@ const auroraFragment = `
     float fold = .073*sin(x*5.7+phase+phaseTime)
                + .045*sin(x*10.3-phase-phaseTime*.84)
                + .028*sin(x*16.+phaseTime*.67)-.095*(x-.5);
-    float y = p.y - (.54 + fold - phase*.032);
+    fold += (.016*rhythm.y+.024*rhythm.w)*sin(x*12.-time*.86+phase);
+    float y = p.y - (.54 + fold - phase*.035);
     float strands = .53+.28*sin(x*107.+time*.52+phase*15.)
                         +.19*sin(x*186.-time*.38+phase*11.);
-    float heightMotion = height * (.74+.26*sin(x*9.2-phase+time*.2));
+    float heightMotion = height * (.74+.26*sin(x*9.2-phase+time*.2)+.31*rhythm.x+.13*rhythm.w);
     float sheet = smoothstep(-.022,.015,y) * (1.-smoothstep(.02,heightMotion,y));
-    float crest = exp(-abs(y-.012)*65.) * .32;
+    float crest = exp(-abs(y-.012)*65.) * (.29+.17*rhythm.z+.25*rhythm.w);
     float drift = .63+.37*sin(x*16.5+phase+time*.40);
-    return tint * (sheet*(.27+.72*strands)*drift + crest);
+    vec3 edgeTint = mix(tint, vec3(.095,.64,.73), .26*rhythm.z);
+    return tint * sheet*(.27+.72*strands)*drift + edgeTint * crest;
   }
 
   void main() {
     if (screenUV.y < .38) discard;
-    vec3 light = curtain(screenUV, -.8,.27,vec3(.045,.12,.53))
-               + curtain(screenUV, .19,.32,vec3(.029,.27,.64))
-               + curtain(screenUV, 1.06,.21,vec3(.033,.48,.50));
+    vec3 light = curtain(screenUV, -.83,.25,vec3(.11,.09,.52))
+               + curtain(screenUV, .16,.32,vec3(.024,.24,.62))
+               + curtain(screenUV, 1.06,.22,vec3(.025,.46,.49));
     light *= smoothstep(.39,.51,screenUV.y) * (1.-smoothstep(.77,.98,screenUV.y));
+    light *= 1.0 + .34*rhythm.x + .48*rhythm.w;
     float opacity = max(light.r,max(light.g,light.b));
-    gl_FragColor = vec4(light / max(.001,opacity), min(.64,opacity*.73));
+    gl_FragColor = vec4(light / max(.001,opacity), min(.73,opacity*.74));
     #include <colorspace_fragment>
   }`;
 
@@ -81,7 +85,7 @@ export function createOptics(renderer) {
   const emit = new THREE.WebGLRenderTarget(1,1);
   const blur = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
   const glow = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
-  const skyUniforms = {time:{value:0}, aspect:{value:1}};
+  const skyUniforms = {time:{value:0}, aspect:{value:1}, rhythm:{value:new THREE.Vector4()}};
   const blurUniforms = {source:{value:emit.texture}, stepSize:{value:new THREE.Vector2()}};
   const glowUniforms = {source:{value:glow.texture}, strength:{value:0.82}};
   const skyPass = pass(auroraFragment,skyUniforms,true);
@@ -97,7 +101,7 @@ export function createOptics(renderer) {
       const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale));
       for (const target of [emit,blur,glow]) target.setSize(w,h);
     },
-    render(scene, camera, time) {
+    render(scene, camera, time, rhythm) {
       const mainLayers = camera.layers.mask;
       camera.layers.set(BLOOM_LAYER);
       renderer.setRenderTarget(emit);
@@ -117,6 +121,7 @@ export function createOptics(renderer) {
       renderer.setRenderTarget(null);
       renderer.clear();
       skyUniforms.time.value = time;
+      skyUniforms.rhythm.value.set(rhythm.bass, rhythm.mids, rhythm.treble, rhythm.pulse);
       renderer.render(skyPass,screenCamera);
       renderer.render(glowPass,screenCamera);
       renderer.render(scene,camera);
