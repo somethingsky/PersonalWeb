@@ -2,14 +2,15 @@ import {landscape} from './landscape.js';
 import {winterMusic} from './music.js';
 
 const stage = document.querySelector('#stage');
-const morph = document.querySelector('#morph');
 const hint = document.querySelector('#hint');
 const navigation = document.querySelector('#photo-controls');
 const countdown = document.querySelector('#countdown');
 const music = document.querySelector('#music');
 const audio = document.querySelector('#soundtrack');
 const musicStatus = document.querySelector('#music-status');
-const sceneHint = '拖动旋转 · 滚轮或双指缩放 · 点装饰或相框';
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const hasMouse = matchMedia('(any-hover: hover)');
+const autoRotate = () => !audio.paused && !reduced.matches;
 
 function updateCountdown() {
   const now = Date.now();
@@ -34,6 +35,8 @@ function updateMusicButton() {
   music.setAttribute('aria-pressed', String(playing));
   music.setAttribute('aria-label', playing ? '暂停音乐' : '播放音乐');
   music.title = (playing ? '暂停' : '播放') + ' Sinos de Natal';
+  stage.toggleAttribute('data-playing', autoRotate());
+  if (scene) renderHint();
 }
 function showMusicError() {
   updateMusicButton();
@@ -43,6 +46,8 @@ function showMusicError() {
 audio.addEventListener('play', updateMusicButton);
 audio.addEventListener('pause', updateMusicButton);
 audio.addEventListener('error', showMusicError);
+reduced.addEventListener('change', updateMusicButton);
+hasMouse.addEventListener('change', () => { if (scene) renderHint(); });
 window.addEventListener('pagehide', () => audio.pause());
 music.addEventListener('click', async () => {
   if (!audio.paused) {
@@ -64,18 +69,26 @@ const previousButton = document.querySelector('#previous');
 const nextButton = document.querySelector('#next');
 const closeButton = document.querySelector('#close-photo');
 
+function renderHint() {
+  if (selected >= 0) {
+    hint.textContent = scene.photoName(selected) + ' · ' + (selected + 1) + ' / ' + scene.photoCount + ' · 用右侧箭头切换，点相框或空白处关闭';
+  } else {
+    const controls = [
+      expanded ? '点灯带内侧聚合' : '点树身附近散开',
+      autoRotate() ? '随音乐旋转' : '拖动旋转',
+      '滚轮或双指缩放',
+      '点相框看照片',
+    ];
+    if (expanded && hasMouse.matches && !reduced.matches) controls.push('掠过礼物和彩球');
+    hint.textContent = controls.join(' · ');
+  }
+}
+
 function renderState() {
   scene.setState(expanded, selected);
   navigation.hidden = selected < 0;
-  const label = expanded ? '聚合圣诞树' : '散开圣诞树';
-  morph.setAttribute('aria-label', label);
-  morph.title = label;
-  morph.setAttribute('aria-pressed', String(expanded));
-  if (selected >= 0) {
-    hint.textContent = scene.photoName(selected) + ' · ' + (selected + 1) + ' / ' + scene.photoCount + ' · 用右侧箭头切换，点空白处关闭';
-  } else {
-    hint.textContent = sceneHint + (expanded ? ' · 点空白处聚合' : ' · 点空白处散开');
-  }
+  stage.setAttribute('aria-pressed', String(expanded));
+  renderHint();
 }
 
 function setView(scattered, index=-1) {
@@ -93,18 +106,13 @@ function closePhoto() {
   if (selected < 0) return;
   const returnFocus = navigation.contains(document.activeElement);
   setView(expanded);
-  if (returnFocus) morph.focus();
+  if (returnFocus) stage.focus();
 }
 
-function toggleTree() {
-  if (navigation.contains(document.activeElement)) morph.focus();
-  setView(!expanded);
-}
-
-function clickScene(index) {
+function clickScene(index, nearTree = false) {
   if (index >= 0 && index !== selected) focusPhoto(index);
   else if (selected >= 0) closePhoto();
-  else toggleTree();
+  else if (nearTree) setView(!expanded);
 }
 
 try {
@@ -112,9 +120,12 @@ try {
   backdrop.resize();
   backdrop.draw(0);
   const {createScene} = await import('./scene.js');
-  scene = createScene(stage, backdrop, {onClick: clickScene, sampleMusic: soundtrack.sample});
-  morph.disabled = false;
-  morph.addEventListener('click', toggleTree);
+  scene = createScene(stage, backdrop, {onClick: clickScene, sampleMusic: soundtrack.sample, autoRotate, reduced});
+  stage.removeAttribute('aria-disabled');
+  stage.addEventListener('click', event => {
+    // Pointer activation is handled by the 3D hit test. Assistive click activation has no pointer.
+    if (event.detail === 0 && !event.pointerType) clickScene(-1, true);
+  });
   previousButton.addEventListener('click', () => focusPhoto(selected - 1));
   nextButton.addEventListener('click', () => focusPhoto(selected + 1));
   closeButton.addEventListener('click', closePhoto);
@@ -127,7 +138,7 @@ try {
     if (event.target !== stage || event.defaultPrevented) return;
     if (event.key === ' ' || event.key === 'Enter') {
       event.preventDefault();
-      clickScene(-1);
+      if (!event.repeat) clickScene(-1, true);
     }
     if (event.key.startsWith('Arrow')) {
       const horizontal = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');

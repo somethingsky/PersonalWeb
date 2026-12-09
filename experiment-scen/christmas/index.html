@@ -13,27 +13,24 @@
 <body>
   <main class="winter">
     <canvas class="landscape" aria-hidden="true"></canvas>
-    <div id="stage" tabindex="0" aria-label="互动圣诞树，按方向键旋转，空格切换形态"></div>
+    <div id="stage" tabindex="0" role="button" aria-label="散开圣诞树" aria-describedby="hint" aria-pressed="false" aria-disabled="true"></div>
     <header class="intro">
       <a class="back" href="/#lab">← 网页实验室</a>
       <h1>Merry<br>Christmas<span>✦</span></h1>
       <p class="wish">愿你在漫长的冬夜里，也有一盏为你亮着的灯。</p>
       <p class="countdown" id="countdown">距圣诞节</p>
     </header>
-    <div class="rail" aria-label="场景控制">
-      <button type="button" id="morph" aria-label="散开圣诞树" title="散开圣诞树" disabled>✦</button>
-      <div id="photo-controls" hidden>
-        <button type="button" id="previous" aria-label="上一张" title="上一张">‹</button>
-        <button type="button" id="next" aria-label="下一张" title="下一张">›</button>
-        <button type="button" id="close-photo" aria-label="关闭照片" title="关闭照片">×</button>
-      </div>
+    <button type="button" id="music" aria-pressed="false" aria-label="播放音乐" title="播放 Sinos de Natal">♫</button>
+    <audio id="soundtrack" src="/audio/sinos-de-natal.mp3" preload="none" loop></audio>
+    <div class="rail" id="photo-controls" role="group" aria-label="照片控制" hidden>
+      <button type="button" id="previous" aria-label="上一张" title="上一张">‹</button>
+      <button type="button" id="next" aria-label="下一张" title="下一张">›</button>
+      <button type="button" id="close-photo" aria-label="关闭照片" title="关闭照片">×</button>
     </div>
     <footer class="controls">
       <p id="hint" aria-live="polite">正在载入粒子圣诞树…</p>
       <p id="music-status" role="status" hidden></p>
       <a class="credits" href="https://github.com/lXiaoSel1/AI-Buddy/blob/5a3d8275e0eaa41991b4cae76e412ac8542d599d/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">角色立绘 · AI-Buddy</a>
-      <button type="button" id="music" aria-pressed="false" aria-label="播放音乐" title="播放 Sinos de Natal">♫</button>
-      <audio id="soundtrack" src="/audio/sinos-de-natal.mp3" preload="none" loop></audio>
     </footer>
     <noscript><p class="error">请启用 JavaScript 体验互动场景。</p></noscript>
   </main>

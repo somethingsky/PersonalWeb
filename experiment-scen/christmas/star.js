@@ -65,11 +65,12 @@ export function createStar(texture) {
   }));
   const model = new THREE.Group().add(star, rim, halo);
   model.position.y = 8.68;
+  model.rotation.set(-.055, -.29, -.045);
 
   return {
     model,
-    draw(time, settled, flash, relight) {
-      model.rotation.set(-.055, -.29, -.045);
+    draw(time, settled, flash, relight, turn) {
+      model.rotation.y = -.29 + turn;
       halo.scale.setScalar(1.62 + .26 * settled + flash * .72 + relight * .68);
       halo.material.opacity = .16 + .15 * settled + .027 * Math.sin(time * 1.5) + relight * .21;
       material.emissiveIntensity = .065 + settled * .09 + flash * .27 + relight * .26;

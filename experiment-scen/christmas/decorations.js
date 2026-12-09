@@ -168,36 +168,21 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
   // Each mesh still tests the current geometry of its individual instances.
   for (const mesh of pickable) mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 4.5, 0), 14);
   const hits = [];
-  const makeSprings = count => Array.from({length: count}, () => ({offset: 0, speed: 0, glow: 0}));
-  const giftSprings = makeSprings(gifts.count);
-  const ballSprings = makeSprings(ballCount);
-  const springGroups = [giftSprings, ballSprings];
-  const sparks = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTexture, color: 0xffd995, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  const makeOrnaments = (count, reach) => Array.from({length: count}, () => ({
+    displacement: new THREE.Vector3(), goal: new THREE.Vector3(), reach,
   }));
-  sparks.visible = false;
-  tree.add(sparks);
-  let lastPoked = null;
+  const giftMotion = makeOrnaments(gifts.count, .49);
+  const ballMotion = makeOrnaments(ballCount, .35);
+  const ornaments = [...giftMotion, ...ballMotion];
 
-  function updateSprings(delta) {
-    // Closed-form damped spring. One step gives the same rebound at 30 or 60 FPS.
-    const damping = 4.6, frequency = 10;
-    const stiffness = damping ** 2 + frequency ** 2;
-    const decay = Math.exp(-damping * delta);
-    const sine = Math.sin(frequency * delta) / frequency;
-    const cosine = Math.cos(frequency * delta);
-    const flashDecay = Math.exp(-5.5 * delta);
-    for (const group of springGroups) {
-      for (const spring of group) {
-        const {offset, speed, glow} = spring;
-        if (offset === 0 && speed === 0 && glow === 0) continue;
-        spring.offset = decay * (offset * (cosine + damping * sine) + speed * sine);
-        spring.speed = decay * (speed * (cosine - damping * sine) - offset * stiffness * sine);
-        spring.glow = glow * flashDecay;
-        if (Math.abs(spring.offset) + Math.abs(spring.speed) + spring.glow < .003) {
-          spring.offset = spring.speed = spring.glow = 0;
-        }
-      }
+  function settleTouches(delta, canTouch) {
+    // The displacement follows a fading target, so a brush yields smoothly and does not rebound.
+    const blend = 1 - Math.exp(-8.5 * delta);
+    const decay = Math.exp(-2.9 * delta);
+    for (const {displacement, goal} of ornaments) {
+      if (canTouch) goal.multiplyScalar(decay);
+      else goal.set(0, 0, 0);
+      displacement.lerp(goal, blend);
     }
   }
 
@@ -222,12 +207,12 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
       const x = THREE.MathUtils.lerp(Math.cos(phase)*homeRadius,Math.cos(angle)*(orbitRadius+.42*drift),progress) + Math.sin(phase)*arc*.76;
       const z = THREE.MathUtils.lerp(Math.sin(phase)*homeRadius,Math.sin(angle)*orbitRadius*(.68+index%5*.14),progress) - Math.cos(phase)*arc*.76;
       const lift = (.8+(index*11%19)*.39+drift*.48)*progress+arc;
-      const {offset} = giftSprings[index];
-      transform.position.set(x + Math.cos(phase) * offset, height*.5 + .025 + lift + Math.abs(offset) * .65, z + Math.sin(phase) * offset);
+      const offset = giftMotion[index].displacement;
+      transform.position.set(x, height*.5 + .025 + lift, z).addScaledVector(offset, progress);
       const spin = time*(.27+index%8*.09);
-      transform.rotation.set(progress*Math.sin(spin+phase)*1.8 + offset * .4,
-        phase+direction*progress*Math.sin(spin*.84)*2.9 + offset,
-        progress*Math.cos(spin*1.13+phase)*1.75 - offset * .64);
+      transform.rotation.set(progress * (Math.sin(spin+phase)*1.8 + offset.z * .5),
+        phase + progress * (direction * Math.sin(spin*.84)*2.9 + offset.x * .58),
+        progress * (Math.cos(spin*1.13+phase)*1.75 - offset.x * .72));
       transform.scale.set(size * 1.13, height, size * .92);
       transform.updateMatrix();
       gifts.body.setMatrixAt(index, transform.matrix);
@@ -257,17 +242,17 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
     pick(ray) {
       hits.length = 0;
       ray.intersectObjects(pickable, false, hits);
-      return hits[0];
+      const hit = hits[0];
+      return hit && {
+        distance: hit.distance,
+        ornament: (hit.object === balls ? ballMotion : giftMotion)[hit.instanceId],
+      };
     },
-    poke(hit, reduced) {
-      const isBall = hit.object === balls;
-      const spring = (isBall ? ballSprings : giftSprings)[hit.instanceId];
-      if (!reduced) spring.speed = Math.min(spring.speed + (isBall ? 4.7 : 5.5), 5.8);
-      spring.glow = 1;
-      lastPoked = {mesh: isBall ? balls : gifts.body, index: hit.instanceId, spring};
+    brush(ornament, direction) {
+      ornament.goal.copy(direction).multiplyScalar(ornament.reach);
     },
-    draw(time, amount, flash, relight, settled, delta) {
-      updateSprings(delta);
+    draw(time, amount, flash, relight, settled, delta, canTouch) {
+      settleTouches(delta, canTouch);
       garland.rotation.y = amount * (.39 + .20 * Math.sin(time * .38));
       garland.scale.x = garland.scale.z = 1 + amount * .12;
       garland.children[1].material.opacity = .16+.04*Math.sin(time*1.85)+flash*.2;
@@ -281,24 +266,16 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
       for (let index = 0; index < ballCount; index++) {
         const height = .05 + (index * 23 % ballCount) / ballCount * .88;
         const angle = index * goldenAngle - time * .18 * amount;
-        const spring = ballSprings[index];
-        const radius = radiusAt(height) + .12 + amount * (.75 + index % 6 * .32) + spring.offset;
+        const radius = radiusAt(height) + .12 + amount * (.75 + index % 6 * .32);
         const lift = amount * (.45 * Math.sin(time * .9 + index) + (index % 5 - 2) * .31);
-        transform.position.set(Math.cos(angle) * radius, baseY + treeHeight * height + lift + spring.offset * .47, Math.sin(angle) * radius);
+        transform.position.set(Math.cos(angle) * radius, baseY + treeHeight * height + lift, Math.sin(angle) * radius)
+          .addScaledVector(ballMotion[index].displacement, amount);
         transform.rotation.set(0,0,0);
         transform.scale.setScalar(.08 + index % 5 * .016);
         transform.updateMatrix();
         balls.setMatrixAt(index, transform.matrix);
       }
       balls.instanceMatrix.needsUpdate = true;
-      sparks.visible = Boolean(lastPoked && lastPoked.spring.glow > .02);
-      if (sparks.visible) {
-        const {mesh, index, spring} = lastPoked;
-        mesh.getMatrixAt(index, ribbonTransform);
-        sparks.position.setFromMatrixPosition(ribbonTransform);
-        sparks.material.opacity = spring.glow * .72;
-        sparks.scale.setScalar((mesh === balls ? .46 : .78) * (1.4 - spring.glow * .4));
-      }
       for(let index=0;index<starCount;index++){
         const phase=index*goldenAngle;
         const progress=THREE.MathUtils.smoothstep(amount,.04+index%4*.035,.87+index%4*.036);
