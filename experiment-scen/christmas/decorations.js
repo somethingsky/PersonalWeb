@@ -1,5 +1,6 @@
 import * as THREE from '/vendor/three/three.module.min.js';
 import {BLOOM_LAYER} from './optics.js';
+import {createGarlandSpectrum} from './garland-spectrum.js';
 
 const tau = Math.PI * 2;
 const goldenAngle = 2.39996323;
@@ -21,11 +22,12 @@ function makeGarland(tree, radiusAt, baseY, treeHeight, compact) {
   const thread = new THREE.Mesh(new THREE.TubeGeometry(secondCurve,390,.007,3),
     new THREE.MeshBasicMaterial({color:0xffdc96,transparent:true,opacity:.72,depthWrite:false,blending:THREE.AdditiveBlending}));
   const garland = new THREE.Group();
-  garland.add(core, glow, thread);
+  const spectrum = createGarlandSpectrum(curve, compact);
+  garland.add(core, glow, thread, spectrum.mesh);
   core.layers.enable(BLOOM_LAYER);
   thread.layers.enable(BLOOM_LAYER);
   tree.add(garland);
-  return garland;
+  return {garland, spectrum};
 }
 
 function makeGround(tree, texture) {
@@ -130,7 +132,7 @@ function makeGifts(tree, count) {
 }
 
 export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, glowTexture, garlandPoints) {
-  const garland = makeGarland(tree, radiusAt, baseY, treeHeight, compact);
+  const {garland, spectrum} = makeGarland(tree, radiusAt, baseY, treeHeight, compact);
   garland.add(garlandPoints);
   const garlandMirror = new THREE.Mesh(garland.children[0].geometry,new THREE.MeshBasicMaterial({
     color:0x91b9be, transparent:true, opacity:.12, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide,
@@ -239,6 +241,7 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
   }
 
   return {
+    drawSpectrum: spectrum.draw,
     pick(ray) {
       hits.length = 0;
       ray.intersectObjects(pickable, false, hits);

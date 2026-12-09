@@ -69,12 +69,13 @@ export function createStar(texture) {
 
   return {
     model,
-    draw(time, settled, flash, relight, turn) {
+    draw(time, settled, flash, relight, turn, musicPulse) {
       model.rotation.y = -.29 + turn;
-      halo.scale.setScalar(1.62 + .26 * settled + flash * .72 + relight * .68);
-      halo.material.opacity = .16 + .15 * settled + .027 * Math.sin(time * 1.5) + relight * .21;
-      material.emissiveIntensity = .065 + settled * .09 + flash * .27 + relight * .26;
-      rim.material.opacity = .29 + .30 * settled + relight * .26;
+      const beat = THREE.MathUtils.smoothstep(musicPulse, .07, .37);
+      halo.scale.setScalar(1.62 + .26 * settled + flash * .72 + relight * .68 + beat * 1.06);
+      halo.material.opacity = Math.min(.83, .16 + .15 * settled + .027 * Math.sin(time * 1.5) + relight * .21 + beat * .37);
+      material.emissiveIntensity = .065 + settled * .09 + flash * .27 + relight * .26 + beat * .67;
+      rim.material.opacity = Math.min(1, .29 + .30 * settled + relight * .26 + beat * .35);
     },
   };
 }

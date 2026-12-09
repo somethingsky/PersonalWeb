@@ -1,9 +1,10 @@
-export const silence = {bass: 0, mids: 0, treble: 0, pulse: 0};
+export const bandCount = 16;
+export const silence = {bass: 0, mids: 0, treble: 0, pulse: 0, playing: false, bands: new Float32Array(bandCount)};
 
 export function winterMusic(media) {
-  let context, analyser, spectrum, bands;
+  let context, analyser, spectrum, overviewBands, rainbowBands;
   let bassAverage = 0;
-  const levels = {...silence};
+  const levels = {...silence, bands: new Float32Array(bandCount)};
   media.volume = .68;
 
   function connect() {
@@ -16,9 +17,15 @@ export function winterMusic(media) {
     analyser.maxDecibels = -22;
     analyser.smoothingTimeConstant = .56;
     const hzPerBin = context.sampleRate / analyser.fftSize;
-    bands = [[48, 190], [190, 1850], [1850, 7200]].map(([low, high]) => [
-      Math.ceil(low / hzPerBin), Math.min(analyser.frequencyBinCount, Math.ceil(high / hzPerBin)),
-    ]);
+    function binRange(low, high) {
+      const start = Math.min(analyser.frequencyBinCount - 1, Math.ceil(low / hzPerBin));
+      const end = Math.min(analyser.frequencyBinCount, Math.ceil(high / hzPerBin));
+      return [start, Math.max(start + 1, end)];
+    }
+    overviewBands = [[48, 190], [190, 1850], [1850, 7200]].map(([low, high]) => binRange(low, high));
+    // Logarithmic spacing gives audible bass and midrange their own bars on the spiral.
+    const edge = index => 64 * (9600 / 64) ** (index / bandCount);
+    rainbowBands = Array.from({length: bandCount}, (_, index) => binRange(edge(index), edge(index + 1)));
     spectrum = new Uint8Array(analyser.frequencyBinCount);
     context.createMediaElementSource(media).connect(analyser);
     analyser.connect(context.destination);
@@ -49,11 +56,17 @@ export function winterMusic(media) {
     },
     sample(delta) {
       let bass = 0, mids = 0, treble = 0;
-      if (analyser && context.state === 'running' && !media.paused && media.readyState >= 2) {
+      levels.playing = Boolean(analyser && context.state === 'running' && !media.paused && media.readyState >= 2);
+      if (levels.playing) {
         analyser.getByteFrequencyData(spectrum);
-        bass = energy(bands[0]);
-        mids = energy(bands[1]);
-        treble = energy(bands[2]);
+        bass = energy(overviewBands[0]);
+        mids = energy(overviewBands[1]);
+        treble = energy(overviewBands[2]);
+      }
+      for (let index = 0; index < bandCount; index++) {
+        const previous = levels.bands[index];
+        const next = levels.playing ? energy(rainbowBands[index]) : 0;
+        levels.bands[index] = ease(previous, next, next > previous ? 21 : 8, delta);
       }
       bassAverage = ease(bassAverage, bass, 2.8, delta);
       const onset = Math.min(1, Math.max(0, (bass - bassAverage - .035) * 4.2));

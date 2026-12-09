@@ -149,9 +149,10 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     garland.material.uniforms.musicPulse.value = rhythm.pulse;
     for(const points of fields) points.material.uniforms.time.value=time;
     const flow=THREE.MathUtils.smoothstep(amount,0,1);
-    const canTouch = target === 1 && amount === 1 && !reduced.matches;
+    const fullyOpen = target === 1 && amount === 1;
+    const canTouch = fullyOpen && !reduced.matches;
     tree.rotation.y=yaw;
-    star.draw(time, settled, flash, relight, starTurn);
+    star.draw(time, settled, flash, relight, starTurn, rhythm.playing ? rhythm.pulse : 0);
     light.intensity=60+flash*55+relight*20;
     const narrow=camera.aspect<.85;
     const distance=(narrow?16.8:17.8)/zoom;
@@ -159,6 +160,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     camera.lookAt(0,narrow?4.86:4.22,0);
     camera.updateMatrixWorld();
     decorations.draw(time, flow, flash, relight, settled, delta, canTouch);
+    decorations.drawSpectrum(time, delta, rhythm, fullyOpen);
     photos.draw(camera, time, yaw, flow, selected, hovering, delta, reduced.matches);
     if(backdropTime<0 || stamp-backdropTime>33){
       backdrop.draw(time, flash, true, rhythm);
