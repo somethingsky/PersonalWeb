@@ -63,7 +63,7 @@ function trackPointer(event) {
 winter.addEventListener('pointerdown', trackPointer, {capture: true, passive: true});
 winter.addEventListener('pointerover', trackPointer, {passive: true});
 window.addEventListener('pagehide', () => audio.pause());
-music.addEventListener('click', async () => {
+async function toggleMusic() {
   if (!audio.paused) {
     audio.pause();
     return;
@@ -74,6 +74,37 @@ music.addEventListener('click', async () => {
   } catch (error) {
     if (error.name !== 'AbortError') showMusicError();
   }
+}
+
+// After a canvas pinch, mobile browsers can deliver pointerup but omit the subsequent click.
+// Start media inside that release gesture; a compatibility click belongs to the same tap.
+let directPress = null;
+let directInput = false;
+music.addEventListener('pointerdown', event => {
+  directInput = event.pointerType === 'touch' || event.pointerType === 'pen';
+  directPress = directInput && event.isPrimary && event.button === 0
+    ? {id: event.pointerId, x: event.clientX, y: event.clientY}
+    : null;
+});
+function movedOffTap(event) {
+  return Math.hypot(event.clientX - directPress.x, event.clientY - directPress.y) > 12;
+}
+music.addEventListener('pointermove', event => {
+  if (directPress?.id === event.pointerId && movedOffTap(event)) directPress = null;
+});
+music.addEventListener('pointercancel', () => { directPress = null; });
+music.addEventListener('lostpointercapture', () => { directPress = null; });
+music.addEventListener('pointerup', event => {
+  if (directPress?.id !== event.pointerId) return;
+  const moved = movedOffTap(event);
+  directPress = null;
+  const bounds = music.getBoundingClientRect();
+  if (!moved && event.clientX >= bounds.left && event.clientX <= bounds.right &&
+      event.clientY >= bounds.top && event.clientY <= bounds.bottom) toggleMusic();
+});
+music.addEventListener('click', event => {
+  if (directInput && (event.detail > 0 || event.pointerType === 'touch' || event.pointerType === 'pen')) return;
+  toggleMusic();
 });
 
 let scene;
