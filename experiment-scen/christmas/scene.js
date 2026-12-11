@@ -6,6 +6,7 @@ import {createOptics} from './optics.js';
 import {createStar} from './star.js';
 import {silence} from './music.js';
 import {createFireworks} from './fireworks.js';
+import {bindGestures} from './gestures.js';
 
 const radiusAt = height => 3.35 * Math.pow(1 - height, 1.06) + .07;
 const baseY = .35;
@@ -51,11 +52,13 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   stage.appendChild(renderer.domElement);
 
   let zoom=1,yaw=0,elevation=0,target=0,amount=0,time=0,previousTime,selected=-1;
+  let cameraDistance = 17.8;
   let zoomGoal=1,yawGoal=0,elevationGoal=0,spin=0,lastDrag=0,starTurn=0;
   let backdropTime=-1, burstAge=3;
   let gathering=false, relightAge=2;
   let frameRequest=0, frameAverage=0, qualityClock=0, density=1;
   let hovering=-1, hoverTime=-Infinity;
+  let pressedPhoto = -1;
   let mouseInside=false, lastOrnament=null;
   const pointerPosition=new THREE.Vector2();
   const mousePoint = new THREE.Vector2();
@@ -68,8 +71,8 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   treeArea.position.y = (treeHeight + 1.6) / 2;
   treeArea.updateMatrixWorld();
   const treeHits = [];
-  const pointers=new Map();
-  let moved=false;
+  const photoProbe = new THREE.Vector2();
+  const fingerOffsets = [[1,0], [-1,0], [0,1], [0,-1], [.71,.71], [-.71,.71], [.71,-.71], [-.71,-.71]];
   const resize=()=>{
     const rect=stage.getBoundingClientRect();
     // Keep finer detail on high-density displays without an unbounded GPU buffer.
@@ -77,9 +80,13 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     const pixelRatio=Math.max(1,Math.min(devicePixelRatio||1,compact?2.4:3,Math.sqrt((compact?2_400_000:6_000_000)/area)));
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(rect.width,rect.height,false);
-    camera.aspect=rect.width/Math.max(1,rect.height);
+    camera.aspect=Math.max(1,rect.width)/Math.max(1,rect.height);
     camera.fov=camera.aspect<.85?52:40;
     camera.updateProjectionMatrix();
+    // Leave room for the base ring in tall portrait viewports, before applying user zoom.
+    cameraDistance = camera.aspect < .85
+      ? Math.max(16.8, 4.12 * camera.projectionMatrix.elements[0])
+      : 17.8;
     optics.resize(rect.width,rect.height,compact || camera.aspect<.85);
     for(const points of fields) points.material.uniforms.pixels.value=renderer.getPixelRatio();
     backdrop.resize();
@@ -99,7 +106,9 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     if (next === density) return;
     density=next;
     for (const points of adaptiveFields) {
-      points.geometry.setDrawRange(0,Math.round(points.geometry.attributes.position.count*density));
+      const weight = compact ? (points === foliage ? .75 : 1.2) : 1;
+      const fraction = 1 - (1 - density) * weight;
+      points.geometry.setDrawRange(0,Math.round(points.geometry.attributes.position.count*fraction));
     }
   }
 
@@ -119,12 +128,12 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
         yawGoal += delta * .19;
         starTurn += delta * .115;
         spin = 0;
-      } else if (!pointers.size && Math.abs(spin) > .002) {
+      } else if (!gestures.active && Math.abs(spin) > .002) {
         const coast = Math.exp(-6.2 * delta);
         yawGoal += spin * (1 - coast) / 6.2;
         spin *= coast;
       }
-      yaw = THREE.MathUtils.damp(yaw, yawGoal, !turning && pointers.size ? 22 : 13, delta);
+      yaw = THREE.MathUtils.damp(yaw, yawGoal, !turning && gestures.active ? 22 : 13, delta);
       elevation = THREE.MathUtils.damp(elevation, elevationGoal, 13, delta);
       zoom = THREE.MathUtils.damp(zoom, zoomGoal, 14, delta);
     }
@@ -158,18 +167,19 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     star.draw(time, settled, flash, relight, starTurn, rhythm.playing ? rhythm.pulse : 0);
     light.intensity=60+flash*55+relight*20;
     const narrow=camera.aspect<.85;
-    const distance=(narrow?16.8:17.8)/zoom;
+    const distance=cameraDistance/zoom;
     camera.position.set(0,5.65+elevation,distance);
     camera.lookAt(0,narrow?4.86:4.22,0);
     camera.updateMatrixWorld();
     decorations.draw(time, flow, flash, relight, settled, delta, canTouch);
     decorations.drawSpectrum(time, delta, rhythm, fullyOpen);
-    photos.draw(camera, time, yaw, flow, selected, hovering, delta, reduced.matches);
+    photos.draw(camera, time, yaw, flow, selected, pressedPhoto >= 0 ? pressedPhoto : hovering, delta, reduced.matches);
     const hadFireworks = fireworks.group.visible;
     fireworks.update(delta, fullyOpen, rhythm, selected >= 0);
     const skyDim = THREE.MathUtils.damp(dust.material.uniforms.skyDim.value, fireworks.group.visible ? .55 : 0, 3.8, delta);
     dust.material.uniforms.skyDim.value = haze.material.uniforms.skyDim.value = skyDim;
-    if(backdropTime<0 || stamp-backdropTime>33 || hadFireworks !== fireworks.group.visible){
+    const backdropInterval = compact ? (density < .80 ? 50 : 40) : 33;
+    if(backdropTime<0 || stamp-backdropTime>backdropInterval || hadFireworks !== fireworks.group.visible){
       backdrop.draw(time, flash, true, rhythm, fireworks.group.visible ? fireworks.bursts : null);
       backdropTime=stamp;
     }
@@ -190,9 +200,14 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     ray.intersectObject(treeArea, false, treeHits);
     return treeHits.length > 0;
   }
+  function brush(ornament, dx, dy, strength = 1) {
+    brushDirection.set(dx, -dy, 0).normalize()
+      .applyQuaternion(camera.quaternion).applyQuaternion(inverseTree.copy(tree.quaternion).invert());
+    decorations.brush(ornament, brushDirection, strength);
+  }
   function updateHover(stamp, canTouch) {
     const movedMouse = mouseTravel.lengthSq() > .25;
-    if (!mouseInside || pointers.size || (!movedMouse && stamp - hoverTime < 84)) return;
+    if (!mouseInside || gestures.active || (!movedMouse && stamp - hoverTime < 84)) return;
     const hit = pick();
     hovering = hit?.index ?? -1;
     stage.toggleAttribute('data-action', hovering >= 0 || (!hit && (selected >= 0 || hitsTree())));
@@ -200,34 +215,34 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     if (ornament !== lastOrnament) {
       lastOrnament = null;
       if (ornament && movedMouse) {
-        brushDirection.set(mouseTravel.x, -mouseTravel.y, 0).normalize()
-          .applyQuaternion(camera.quaternion).applyQuaternion(inverseTree.copy(tree.quaternion).invert());
-        decorations.brush(ornament, brushDirection);
+        brush(ornament, mouseTravel.x, mouseTravel.y);
         lastOrnament = ornament;
       }
     }
     mouseTravel.set(0, 0);
     hoverTime = stamp;
   }
-  const gap=()=>{
-    const [first,second]=pointers.values();
-    return Math.hypot(first.x-second.x,first.y-second.y);
-  };
-  stage.addEventListener('pointerdown',event=>{
-    if(event.button!==0 || pointers.size>=2) return;
-    spin = 0;
-    mouseTravel.set(0, 0);
-    if(!pointers.size) moved=false;
-    else {
-      moved = true;
-      stage.setAttribute('data-dragging', '');
+  function positionPointer(x, y, rect) {
+    pointerPosition.set(2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height);
+  }
+  function targetAt(contact, rect) {
+    positionPointer(contact.x, contact.y, rect);
+    const hit = pick();
+    if (hit) return hit;
+    const nearTree = hitsTree();
+    if (contact.touch) {
+      // Only widen a photo hit after a direct test of all visible targets.
+      let photo;
+      for (const [x,y] of fingerOffsets) {
+        photoProbe.set(pointerPosition.x + x * 2 * contact.radius / rect.width,
+          pointerPosition.y + y * 2 * contact.radius / rect.height);
+        ray.setFromCamera(photoProbe, camera);
+        const candidate = photos.pick(ray);
+        if (candidate && (!photo || candidate.distance < photo.distance)) photo = candidate;
+      }
+      if (photo) return photo;
     }
-    stage.setPointerCapture(event.pointerId);
-    pointers.set(event.pointerId, {x:event.clientX, y:event.clientY, startX:event.clientX, startY:event.clientY, stamp:event.timeStamp});
-  });
-  function positionPointer(event){
-    const rect=stage.getBoundingClientRect();
-    pointerPosition.set(2*(event.clientX-rect.left)/rect.width-1,1-2*(event.clientY-rect.top)/rect.height);
+    return {nearTree};
   }
   stage.addEventListener('pointerleave',()=>{
     mouseInside=false;
@@ -236,62 +251,99 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     mouseTravel.set(0, 0);
     stage.removeAttribute('data-action');
   });
-  stage.addEventListener('pointermove',event=>{
-    if (event.pointerType === 'mouse') {
-      if (!pointers.size && event.buttons === 0) {
-        mouseTravel.x += mouseInside ? event.clientX - mousePoint.x : event.movementX || 0;
-        mouseTravel.y += mouseInside ? event.clientY - mousePoint.y : event.movementY || 0;
-      }
-      mousePoint.set(event.clientX, event.clientY);
-      mouseInside = true;
-      positionPointer(event);
+  stage.addEventListener('pointermove', event => {
+    if (event.pointerType !== 'mouse') return;
+    if (!gestures.active && event.buttons === 0) {
+      mouseTravel.x += mouseInside ? event.clientX - mousePoint.x : event.movementX || 0;
+      mouseTravel.y += mouseInside ? event.clientY - mousePoint.y : event.movementY || 0;
     }
-    const pointer=pointers.get(event.pointerId);
-    if(!pointer) return;
-    const oldGap=pointers.size===2?gap():0;
-    const dx=event.clientX-pointer.x, dy=event.clientY-pointer.y;
-    pointer.x=event.clientX;
-    pointer.y=event.clientY;
-    if (pointers.size === 2) {
-      if (oldGap > 0) updateZoom(gap() / oldGap);
+    mousePoint.set(event.clientX, event.clientY);
+    mouseInside = true;
+    positionPointer(event.clientX, event.clientY, stage.getBoundingClientRect());
+  });
+  const canBrush = () => target === 1 && amount === 1 && selected < 0 && !reduced.matches;
+  const gestures = bindGestures(stage, {
+    begin(contact) {
       spin = 0;
-    } else if (moved || Math.hypot(pointer.x - pointer.startX, pointer.y - pointer.startY) > 6) {
-      const wasMoving = moved;
-      moved = true;
-      if (autoRotate()) {
-        pointer.stamp = event.timeStamp;
+      mouseTravel.set(0, 0);
+      const rect = stage.getBoundingClientRect();
+      if (!contact.touch) return {mode: 'orbit', rect};
+      mouseInside = false;
+      hovering = -1;
+      lastOrnament = null;
+      stage.removeAttribute('data-action');
+      const hit = targetAt(contact, rect);
+      pressedPhoto = hit.index ?? -1;
+      if (selected >= 0) return {mode: 'photo', rect, hit, index: selected, axis: ''};
+      if (canBrush() && hit.index === undefined) {
+        const {x,y,radius} = contact;
+        const ornament = hit.ornament ?? decorations.nearStroke(camera, rect, x, y, x, y, radius);
+        if (ornament || autoRotate()) return {mode: 'brush', rect, hit, first: ornament, last: null};
+      }
+      return {mode: 'orbit', rect, hit};
+    },
+    tap(contact) {
+      const hit = contact.action.hit ?? targetAt(contact, contact.action.rect);
+      if (hit.index !== undefined) onClick(hit.index);
+      else if (!hit.ornament) onClick(-1, hit.nearTree);
+    },
+    drag(contact, dx, dy, elapsed) {
+      const {action, x, y} = contact;
+      const {rect} = action;
+      pressedPhoto = -1;
+      if (action.mode === 'photo') {
+        if (action.index !== selected) return;
+        const sx = x - contact.startX, sy = y - contact.startY;
+        if (!action.axis) {
+          if (Math.abs(sx) > Math.abs(sy) * 1.2) action.axis = 'x';
+          else if (Math.abs(sy) > Math.abs(sx) * 1.2) action.axis = 'y';
+        }
+        photos.slide(action.axis === 'x' ? sx / rect.width : 0, action.axis === 'y' ? Math.max(0, sy) / rect.height : 0);
         return;
       }
-      const turn = (wasMoving ? dx : pointer.x - pointer.startX) * .0085;
-      const lift = wasMoving ? dy : pointer.y - pointer.startY;
-      const elapsed = THREE.MathUtils.clamp((event.timeStamp - pointer.stamp) / 1000, .008, .08);
-      lastDrag = event.timeStamp;
-      stage.setAttribute('data-dragging', '');
+      if (action.mode === 'brush') {
+        if (canBrush()) {
+          const ornament = action.first ?? decorations.nearStroke(camera, rect, x-dx, y-dy, x, y, contact.radius);
+          if (ornament && ornament !== action.last) {
+            const speed = Math.hypot(dx, dy) / elapsed;
+            brush(ornament, dx, dy, THREE.MathUtils.clamp(.65 + speed * .00085, .7, 1.35));
+          }
+          action.first = null;
+          action.last = ornament;
+        }
+        return;
+      }
+      if (autoRotate()) return;
+      const turn = dx * (contact.touch ? 3.5 / Math.max(320, Math.min(rect.width, rect.height)) : .0085);
+      const lift = dy * (contact.touch ? 8 / Math.max(360, rect.height) : .023);
+      lastDrag = contact.stamp;
       yawGoal += turn;
-      elevationGoal = THREE.MathUtils.clamp(elevationGoal - lift * .023, -2, 3);
+      elevationGoal = THREE.MathUtils.clamp(elevationGoal - lift, -2, 3);
       const impliedSpin = THREE.MathUtils.clamp(turn / elapsed, -4.2, 4.2);
-      spin = THREE.MathUtils.lerp(spin, impliedSpin, .50);
-    }
-    pointer.stamp = event.timeStamp;
+      spin = THREE.MathUtils.damp(spin, impliedSpin, 25, elapsed);
+    },
+    end(contact, cancelled) {
+      pressedPhoto = -1;
+      if (cancelled || contact.stamp - lastDrag > 95) spin = 0;
+      const {mode, index, axis, rect} = contact.action;
+      if (mode !== 'photo' || index !== selected) return;
+      photos.slide(0, 0);
+      if (cancelled || !contact.dragged) return;
+      const dx = contact.x - contact.startX, dy = contact.y - contact.startY;
+      if (axis === 'x' && Math.abs(dx) >= THREE.MathUtils.clamp(rect.width * .12, 36, 74)) {
+        onClick((selected - Math.sign(dx) + photos.count) % photos.count);
+      } else if (axis === 'y' && dy >= THREE.MathUtils.clamp(rect.height * .11, 58, 108)) onClick(-1);
+    },
+    beginPinch() {
+      spin = 0;
+      return {index: selected, zoom: selected >= 0 ? photos.zoom : zoomGoal};
+    },
+    pinch(anchor, scale) {
+      if (selected !== anchor.index) return;
+      if (selected >= 0) photos.setZoom(anchor.zoom * scale);
+      else zoomGoal = THREE.MathUtils.clamp(anchor.zoom * scale, .75, 1.48);
+    },
   });
-  stage.addEventListener('pointerup',event=>{
-    const pointer = pointers.get(event.pointerId);
-    if (!pointer || !pointers.delete(event.pointerId) || pointers.size) return;
-    stage.removeAttribute('data-dragging');
-    if (event.timeStamp - lastDrag > 95) spin = 0;
-    if (moved || Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY) > 6) return;
-    positionPointer(event);
-    const hit = pick();
-    if (hit?.index !== undefined) onClick(hit.index);
-    else if (!hit) onClick(-1, hitsTree());
-  });
-  function cancelPointer(event) {
-    if (!pointers.delete(event.pointerId)) return;
-    spin = 0;
-    if (!pointers.size) stage.removeAttribute('data-dragging');
-  }
-  stage.addEventListener('lostpointercapture', cancelPointer);
-  stage.addEventListener('pointercancel', cancelPointer);
   stage.addEventListener('wheel',event=>{
     event.preventDefault();
     updateZoom(Math.exp(-event.deltaY*.001));
@@ -300,7 +352,8 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     if (frameRequest) cancelAnimationFrame(frameRequest);
     frameRequest=0;
     previousTime=undefined;
-    if (!document.hidden) frameRequest=requestAnimationFrame(draw);
+    if (document.hidden) gestures.cancel();
+    else frameRequest=requestAnimationFrame(draw);
   }
   document.addEventListener('visibilitychange',syncVisibility);
   syncVisibility();

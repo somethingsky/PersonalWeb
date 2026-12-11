@@ -140,12 +140,12 @@ const shells = [
 
 export function createFireworks(compact, horizon) {
   const group = new THREE.Group();
-  const geometry = makeRibbons(compact ? 66 : 106, compact ? 8 : 12);
+  const geometry = makeRibbons(compact ? 88 : 106, compact ? 9 : 12);
   const skyline = new THREE.DataTexture(horizon, horizon.length, 1, THREE.RedFormat);
   skyline.minFilter = skyline.magFilter = THREE.LinearFilter;
   const viewport = {value: new THREE.Vector2(1, 1)};
   const presence = {value: 1};
-  const bursts = Array.from({length: compact ? 2 : 3}, () => {
+  const bursts = Array.from({length: 3}, () => {
     const uniforms = {
       skyline: {value: skyline}, viewport, presence, center: {value: new THREE.Vector2()},
       primary: {value: new THREE.Color()}, secondary: {value: new THREE.Color()},
@@ -183,7 +183,7 @@ export function createFireworks(compact, horizon) {
     burst.mesh.visible = true;
     count++;
     sinceLaunch = 0;
-    interval = (compact ? 1.78 : 1.39) + Math.random() * .56;
+    interval = 1.39 + Math.random() * .56;
   }
 
   return {

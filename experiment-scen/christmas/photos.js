@@ -96,10 +96,18 @@ export function createPhotos(scene, anisotropy) {
   const roll = new THREE.Quaternion();
   const rotation = new THREE.Quaternion();
   const tilt = new THREE.Euler();
+  let slideX = 0, slideY = 0, slideGoalX = 0, slideGoalY = 0;
+  let magnification = 1, zoomGoal = 1;
   let lastSelected=-1;
   return {
     count:frames.length,
     name:index=>frames[index].name,
+    get zoom() { return zoomGoal; },
+    setZoom(value) { zoomGoal = THREE.MathUtils.clamp(value, 1, 1.40); },
+    slide(x, y) {
+      slideGoalX = .50 * Math.tanh(1.7 * x);
+      slideGoalY = .36 * Math.tanh(2.2 * y);
+    },
     pick(ray) {
       hits.length = 0;
       ray.intersectObjects(meshes, false, hits);
@@ -107,6 +115,13 @@ export function createPhotos(scene, anisotropy) {
       return hit && {index: meshes.indexOf(hit.object), distance: hit.distance};
     },
     draw(camera, time, yaw, expanded, selected, hovering, delta, reduced) {
+      if (selected !== lastSelected) {
+        slideX = slideY = slideGoalX = slideGoalY = 0;
+        magnification = zoomGoal = 1;
+      }
+      slideX = reduced ? 0 : THREE.MathUtils.damp(slideX, slideGoalX, 23, delta);
+      slideY = reduced ? 0 : THREE.MathUtils.damp(slideY, slideGoalY, 23, delta);
+      magnification = reduced ? zoomGoal : THREE.MathUtils.damp(magnification, zoomGoal, 18, delta);
       const narrow = camera.aspect < .85;
       const maxRadius = 15 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
       const xRadius = Math.min(narrow ? 2.4 : 3.25, maxRadius * .62);
@@ -115,10 +130,11 @@ export function createPhotos(scene, anisotropy) {
       right.set(1,0,0).applyQuaternion(camera.quaternion);
       up.set(0,1,0).applyQuaternion(camera.quaternion);
       forward.set(0,0,-1).applyQuaternion(camera.quaternion);
+      const viewHeight = 2 * 5.35 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      near.addScaledVector(right, slideX * viewHeight * camera.aspect).addScaledVector(up, -slideY * viewHeight);
       const largeScale = Math.min(
-        2 * 5.35 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * .66 / 1.9,
-        2 * 5.35 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * .68 / 1.44,
-      );
+        viewHeight * .66 / 1.9, viewHeight * camera.aspect * .68 / 1.44,
+      ) * magnification * (1 - Math.abs(slideY) * .24);
       const exchanging=lastSelected>=0 && selected>=0 && selected!==lastSelected;
       for (const [index, photo] of frames.entries()) {
         const {frame} = photo;
@@ -141,10 +157,10 @@ export function createPhotos(scene, anisotropy) {
         const orbitY = (narrow ? 2.2 : 1.95) + band * 1.76 + Math.sin(time * .8 + index * 2) * .22;
         const orbitZ = Math.sin(angle) * (1.55 + expanded * 1.3);
         orbit.set(orbitX,orbitY,orbitZ);
-        tilt.set(Math.sin(angle)*.09,Math.sin(angle+.45)*.27,Math.cos(angle+index)*.16);
+        if (focused) tilt.set(slideY * .20, slideX * .33, -slideX * .24);
+        else tilt.set(Math.sin(angle)*.09,Math.sin(angle+.45)*.27,Math.cos(angle+index)*.16);
         roll.setFromEuler(tilt);
-        rotation.copy(camera.quaternion);
-        if (!focused) rotation.multiply(roll);
+        rotation.copy(camera.quaternion).multiply(roll);
         const destination = focused ? near : orbit;
         const scale = focused ? largeScale : .65 + expanded*.13 + photo.hover*.14;
         const moving = Math.max(0,delta-photo.delay);

@@ -170,21 +170,61 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
   // Each mesh still tests the current geometry of its individual instances.
   for (const mesh of pickable) mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 4.5, 0), 14);
   const hits = [];
-  const makeOrnaments = (count, reach) => Array.from({length: count}, () => ({
-    displacement: new THREE.Vector3(), goal: new THREE.Vector3(), reach,
-  }));
-  const giftMotion = makeOrnaments(gifts.count, .49);
-  const ballMotion = makeOrnaments(ballCount, .35);
+  const makeOrnaments = (mesh, reach, lid) => Array.from({length: mesh.count}, (_, index) => {
+    const color = new THREE.Color();
+    mesh.getColorAt(index, color);
+    return {mesh, lid, index, color, reach, radius: 0, shine: 0,
+      displacement: new THREE.Vector3(), goal: new THREE.Vector3()};
+  });
+  const giftMotion = makeOrnaments(gifts.body, .49, gifts.lids);
+  const ballMotion = makeOrnaments(balls, .35);
   const ornaments = [...giftMotion, ...ballMotion];
+  const pearl = new THREE.Color(0xffecbe), tint = new THREE.Color();
+  const projection = new THREE.Matrix4(), clip = new THREE.Vector4();
+
+  function nearStroke(camera, rect, x0, y0, x1, y1, pad) {
+    // Test the swept fingertip against the rendered instances, including small balls between input samples.
+    projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(tree.matrixWorld);
+    const focal = rect.height * camera.projectionMatrix.elements[5] * .5;
+    const dx = x1 - x0, dy = y1 - y0, lengthSq = dx * dx + dy * dy;
+    const pathWeight = Math.min(20, Math.sqrt(lengthSq));
+    let nearest = null, best = Infinity;
+    for (const item of ornaments) {
+      const m = item.mesh.instanceMatrix.array, i = item.index * 16;
+      clip.set(m[i + 12], m[i + 13], m[i + 14], 1).applyMatrix4(projection);
+      if (clip.w <= 0 || Math.abs(clip.z) > clip.w) continue;
+      const x = rect.left + (.5 + .5 * clip.x / clip.w) * rect.width - x0;
+      const y = rect.top + (.5 - .5 * clip.y / clip.w) * rect.height - y0;
+      const along = lengthSq ? THREE.MathUtils.clamp((x * dx + y * dy) / lengthSq, 0, 1) : 0;
+      const miss = Math.max(0, Math.hypot(x - dx * along, y - dy * along) - item.radius * focal / clip.w);
+      const score = miss + (1 - along) * pathWeight + clip.w * .04;
+      if (miss <= pad && score < best) {
+        best = score;
+        nearest = item;
+      }
+    }
+    return nearest;
+  }
 
   function settleTouches(delta, canTouch) {
     // The displacement follows a fading target, so a brush yields smoothly and does not rebound.
     const blend = 1 - Math.exp(-8.5 * delta);
     const decay = Math.exp(-2.9 * delta);
-    for (const {displacement, goal} of ornaments) {
+    for (const item of ornaments) {
+      const {displacement, goal} = item;
       if (canTouch) goal.multiplyScalar(decay);
       else goal.set(0, 0, 0);
       displacement.lerp(goal, blend);
+      if (item.shine > 0) {
+        item.shine = canTouch ? Math.max(0, item.shine - 2.3 * delta) : 0;
+        tint.copy(item.color).lerp(pearl, item.shine * item.shine * .57);
+        item.mesh.setColorAt(item.index, tint);
+        item.mesh.instanceColor.needsUpdate = true;
+        if (item.lid) {
+          item.lid.setColorAt(item.index, tint.multiplyScalar(1.25));
+          item.lid.instanceColor.needsUpdate = true;
+        }
+      }
     }
   }
 
@@ -201,6 +241,7 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
       const angle = phase+direction*Math.sin(time*(.24+index%6*.047)+phase)*.94;
       const size = .24 + (index % 7) * .068;
       const height = size * (.72 + index % 3 * .15);
+      giftMotion[index].radius = size * .68;
       const homeRadius = 1.42 + (index % 6) * .39;
       const orbitRadius = (compact ? 3.25 : 4.6) + (index % 7) * .54;
       const progress = THREE.MathUtils.smoothstep(amount,index%5*.033,.78+index%5*.051);
@@ -243,6 +284,7 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
   let ballOrbit = 0;
   return {
     drawSpectrum: spectrum.draw,
+    nearStroke,
     pick(ray) {
       hits.length = 0;
       ray.intersectObjects(pickable, false, hits);
@@ -252,8 +294,9 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
         ornament: (hit.object === balls ? ballMotion : giftMotion)[hit.instanceId],
       };
     },
-    brush(ornament, direction) {
-      ornament.goal.copy(direction).multiplyScalar(ornament.reach);
+    brush(ornament, direction, strength = 1) {
+      ornament.goal.copy(direction).multiplyScalar(ornament.reach * strength);
+      ornament.shine = Math.min(1, strength);
     },
     draw(time, amount, flash, relight, settled, delta, canTouch) {
       settleTouches(delta, canTouch);
@@ -280,7 +323,8 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
         transform.position.set(Math.cos(angle) * radius, baseY + treeHeight * height + lift, Math.sin(angle) * radius)
           .addScaledVector(ballMotion[index].displacement, amount);
         transform.rotation.set(0,0,0);
-        transform.scale.setScalar(.08 + index % 5 * .016);
+        ballMotion[index].radius = .08 + index % 5 * .016;
+        transform.scale.setScalar(ballMotion[index].radius);
         transform.updateMatrix();
         balls.setMatrixAt(index, transform.matrix);
       }

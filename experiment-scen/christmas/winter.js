@@ -9,7 +9,10 @@ const music = document.querySelector('#music');
 const audio = document.querySelector('#soundtrack');
 const musicStatus = document.querySelector('#music-status');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const hasMouse = matchMedia('(any-hover: hover)');
+const coarsePointer = matchMedia('(pointer: coarse)');
+const winter = stage.closest('.winter');
+let touchInput = coarsePointer.matches;
+winter.toggleAttribute('data-touch', touchInput);
 const autoRotate = () => !audio.paused && !reduced.matches;
 
 function updateCountdown() {
@@ -47,7 +50,18 @@ audio.addEventListener('play', updateMusicButton);
 audio.addEventListener('pause', updateMusicButton);
 audio.addEventListener('error', showMusicError);
 reduced.addEventListener('change', updateMusicButton);
-hasMouse.addEventListener('change', () => { if (scene) renderHint(); });
+function setTouchInput(value) {
+  if (touchInput === value) return;
+  touchInput = value;
+  winter.toggleAttribute('data-touch', value);
+  if (scene) renderHint();
+}
+coarsePointer.addEventListener('change', event => setTouchInput(event.matches));
+function trackPointer(event) {
+  setTouchInput(event.pointerType === 'touch' || event.pointerType === 'pen');
+}
+winter.addEventListener('pointerdown', trackPointer, {capture: true, passive: true});
+winter.addEventListener('pointerover', trackPointer, {passive: true});
 window.addEventListener('pagehide', () => audio.pause());
 music.addEventListener('click', async () => {
   if (!audio.paused) {
@@ -71,15 +85,16 @@ const closeButton = document.querySelector('#close-photo');
 
 function renderHint() {
   if (selected >= 0) {
-    hint.textContent = scene.photoName(selected) + ' · ' + (selected + 1) + ' / ' + scene.photoCount + ' · 用右侧箭头切换，点相框或空白处关闭';
+    const guide = touchInput ? '左右划换片 · 双指缩放 · 下划收起' : '用右侧箭头切换，点相框或空白处关闭';
+    hint.textContent = scene.photoName(selected) + ' · ' + (selected + 1) + ' / ' + scene.photoCount + ' · ' + guide;
   } else {
     const controls = [
       expanded ? '点灯带内侧聚合' : '点树身附近散开',
-      autoRotate() ? '随音乐旋转' : '拖动旋转',
-      '滚轮或双指缩放',
+      autoRotate() ? '随音乐旋转' : touchInput ? '单指拖动旋转' : '拖动旋转',
+      touchInput ? '双指缩放' : '滚轮缩放',
       '点相框看照片',
     ];
-    if (expanded && hasMouse.matches && !reduced.matches) controls.push('掠过礼物和彩球');
+    if (expanded && !reduced.matches) controls.push(touchInput ? '轻划礼物或彩球' : '掠过礼物和彩球');
     hint.textContent = controls.join(' · ');
   }
 }
