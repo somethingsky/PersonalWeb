@@ -69,7 +69,7 @@ const bloomFragment = `
 // Only lights explicitly added to this layer are sampled for Bloom.
 export const BLOOM_LAYER = 1;
 
-export function createOptics(renderer) {
+export function createOptics(renderer, fireworks) {
   const screenCamera = new THREE.Camera();
   const geometry = new THREE.PlaneGeometry(2,2);
   function pass(fragmentShader, uniforms, transparent = false) {
@@ -89,6 +89,7 @@ export function createOptics(renderer) {
   const blurUniforms = {source:{value:emit.texture}, stepSize:{value:new THREE.Vector2()}};
   const glowUniforms = {source:{value:glow.texture}, strength:{value:0.82}};
   const skyPass = pass(auroraFragment,skyUniforms,true);
+  skyPass.add(fireworks);
   const blurPass = pass(blurFragment,blurUniforms);
   const glowPass = pass(bloomFragment,glowUniforms,true);
   renderer.autoClear = false;

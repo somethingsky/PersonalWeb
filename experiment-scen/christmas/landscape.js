@@ -24,6 +24,8 @@ export function landscape(canvas) {
   const terrain = plate.getContext('2d');
   let width = 0, height = 0, ratio = 1;
   let contours = [], ice = [];
+  let mountains = new Path2D();
+  const horizon = new Uint8Array(256);
   let seed = 145;
   const random = () => ((seed = Math.imul(1664525, seed) + 1013904223 | 0) >>> 0) / 4294967296;
   const stars = Array.from({length: 410}, () => [random(), random() * .67, random(), random()]);
@@ -92,20 +94,36 @@ export function landscape(canvas) {
     const profile = layer.points.map(([x, y]) => [left + x * span, y * height]);
     const trace = new Path2D();
     trace.moveTo(...profile[0]);
+    let [lastX, lastY] = profile[0];
+    function edgeTo(x, y) {
+      // Sample the very same jagged edges used by the painting for GPU sky occlusion.
+      const columns = horizon.length;
+      const first = Math.max(0, Math.ceil(lastX / width * columns - .5));
+      const last = Math.min(columns - 1, Math.floor(x / width * columns - .5));
+      for (let column = first; column <= last; column++) {
+        const t = ((column + .5) * width / columns - lastX) / (x - lastX);
+        const altitude = 1 - (lastY + (y - lastY) * t) / height;
+        horizon[column] = Math.max(horizon[column], Math.round(altitude * 255));
+      }
+      trace.lineTo(x, y);
+      lastX = x;
+      lastY = y;
+    }
     for (let index = 1; index < profile.length; index++) {
       const [x, y] = profile[index];
       const [px, py] = profile[index - 1];
       for (let step = 1; step < 7; step++) {
         const mix = step / 7;
         const nudge = (random() - .5) * height * .012 * Math.sin(mix * Math.PI);
-        trace.lineTo(px + (x - px) * mix, py + (y - py) * mix + nudge);
+        edgeTo(px + (x - px) * mix, py + (y - py) * mix + nudge);
       }
-      trace.lineTo(x, y);
+      edgeTo(x, y);
     }
     const silhouette = new Path2D(trace);
     silhouette.lineTo(left + span, height);
     silhouette.lineTo(left, height);
     silhouette.closePath();
+    mountains.addPath(silhouette);
     const fill = terrain.createLinearGradient(0, height * .52, 0, height * .98);
     fill.addColorStop(0, layer.crest);
     fill.addColorStop(.93, layer.base);
@@ -141,6 +159,8 @@ export function landscape(canvas) {
     terrain.setTransform(ratio, 0, 0, ratio, 0, 0);
     contours = [];
     ice = [];
+    mountains = new Path2D();
+    horizon.fill(0);
     seed = 15219;
     paintSky();
     ridges.forEach(paintRidge);
@@ -198,7 +218,34 @@ export function landscape(canvas) {
     }
   }
 
-  function draw(time, flash = 0, gpuAurora = false, rhythm = silence) {
+  function paintFirelight(bursts) {
+    for (const {center, light, reflection} of bursts) {
+      if (light < .012) continue;
+      const x = center.x * width, y = (1 - center.y) * height;
+      const reach = Math.min(height * .20, width * .25);
+      const air = context.createRadialGradient(x, y, 0, x, y, reach);
+      air.addColorStop(0, `rgba(${reflection},${light * .41})`);
+      air.addColorStop(.19, `rgba(${reflection},${light * .23})`);
+      air.addColorStop(1, `rgba(${reflection},0)`);
+      context.fillStyle = air;
+      context.fillRect(x - reach, y - reach, reach * 2, reach * 2);
+
+      const ridgeY = (1 - horizon[Math.floor(center.x * horizon.length)] / 255) * height;
+      const reachX = reach * 1.42;
+      context.save();
+      context.clip(mountains);
+      context.translate(x, ridgeY);
+      context.scale(1, .50);
+      const snowlight = context.createRadialGradient(0, 0, 0, 0, 0, reachX);
+      snowlight.addColorStop(0, `rgba(${reflection},${light * .34})`);
+      snowlight.addColorStop(1, `rgba(${reflection},0)`);
+      context.fillStyle = snowlight;
+      context.fillRect(-reachX, -reachX, reachX * 2, reachX * 2);
+      context.restore();
+    }
+  }
+
+  function draw(time, flash = 0, gpuAurora = false, rhythm = silence, bursts = null) {
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.drawImage(plate, 0, 0, width, height);
     for (let index = 0; index < stars.length; index += 3) {
@@ -220,6 +267,7 @@ export function landscape(canvas) {
     }
     paintMist(time, rhythm);
     paintIce(time, rhythm);
+    if (bursts) paintFirelight(bursts);
     if (flash > .001) {
       context.save();
       context.translate(width * .5, height * .80);
@@ -234,5 +282,5 @@ export function landscape(canvas) {
     }
     context.globalCompositeOperation = 'source-over';
   }
-  return {resize, draw};
+  return {resize, draw, horizon};
 }

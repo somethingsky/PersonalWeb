@@ -5,6 +5,7 @@ import {createParticleLayers} from './particles.js';
 import {createOptics} from './optics.js';
 import {createStar} from './star.js';
 import {silence} from './music.js';
+import {createFireworks} from './fireworks.js';
 
 const radiusAt = height => 3.35 * Math.pow(1 - height, 1.06) + .07;
 const baseY = .35;
@@ -26,10 +27,11 @@ function glowTexture() {
 export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, reduced}) {
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'default'});
   renderer.setClearColor(0x000000,0);
-  const optics=createOptics(renderer);
+  const compact=matchMedia('(pointer: coarse)').matches || innerWidth<700;
+  const fireworks = createFireworks(compact, backdrop.horizon);
+  const optics=createOptics(renderer, fireworks.group);
   const scene=new THREE.Scene();
   const camera=new THREE.PerspectiveCamera(40,1,.1,60);
-  const compact=matchMedia('(pointer: coarse)').matches || innerWidth<700;
   const tree=new THREE.Group();
   const {tree:foliage, lights, dust, haze, snow, garland}=createParticleLayers(compact,radiusAt,baseY,treeHeight);
   const scatterFields=[foliage,lights,dust,haze];
@@ -81,6 +83,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     optics.resize(rect.width,rect.height,compact || camera.aspect<.85);
     for(const points of fields) points.material.uniforms.pixels.value=renderer.getPixelRatio();
     backdrop.resize();
+    fireworks.resize(Math.max(1, rect.width), Math.max(1, rect.height));
     backdropTime=-1;
   };
   new ResizeObserver(resize).observe(stage);
@@ -162,8 +165,12 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     decorations.draw(time, flow, flash, relight, settled, delta, canTouch);
     decorations.drawSpectrum(time, delta, rhythm, fullyOpen);
     photos.draw(camera, time, yaw, flow, selected, hovering, delta, reduced.matches);
-    if(backdropTime<0 || stamp-backdropTime>33){
-      backdrop.draw(time, flash, true, rhythm);
+    const hadFireworks = fireworks.group.visible;
+    fireworks.update(delta, fullyOpen, rhythm, selected >= 0);
+    const skyDim = THREE.MathUtils.damp(dust.material.uniforms.skyDim.value, fireworks.group.visible ? .55 : 0, 3.8, delta);
+    dust.material.uniforms.skyDim.value = haze.material.uniforms.skyDim.value = skyDim;
+    if(backdropTime<0 || stamp-backdropTime>33 || hadFireworks !== fireworks.group.visible){
+      backdrop.draw(time, flash, true, rhythm, fireworks.group.visible ? fireworks.bursts : null);
       backdropTime=stamp;
     }
     optics.render(scene, camera, time, rhythm);

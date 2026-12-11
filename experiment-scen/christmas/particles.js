@@ -26,14 +26,14 @@ function field({count, point, opacity = 1, reveal = 0, fall = 0, soft = 0, motio
     uniforms:{
       time:{value:0}, morph:{value:0}, pixels:{value:1}, flash:{value:0},
       opacity:{value:opacity}, reveal:{value:reveal}, fall:{value:fall}, soft:{value:soft},
-      motion:{value:motion}, panorama:{value:panorama}, viewportSpread:{value:1},
+      motion:{value:motion}, panorama:{value:panorama}, viewportSpread:{value:1}, skyDim:{value:0},
       relight:{value:0}, garland:{value:0}, musicPulse:{value:0},
     },
     vertexShader:`
       attribute vec3 destination, tint;
       attribute float diameter, seed;
       uniform float time, morph, pixels, flash, opacity, reveal, fall;
-      uniform float motion, panorama, viewportSpread, relight, garland, musicPulse;
+      uniform float motion, panorama, viewportSpread, relight, garland, musicPulse, skyDim;
       varying vec3 hue;
       varying float glow, sparkle;
       void main() {
@@ -62,6 +62,11 @@ function field({count, point, opacity = 1, reveal = 0, fall = 0, soft = 0, motio
         gl_PointSize = clamp(diameter * pixels * 21. / max(1., -mv.z), 1., 56.);
         float twinkle = .64 + .36 * sin(time*(.62 + 3.*seed) + phase);
         glow = opacity * mix(1., smoothstep(.15,.78,t), reveal) * twinkle;
+        if (skyDim > .001) {
+          vec2 screen = gl_Position.xy / max(.001, gl_Position.w);
+          float upperSides = smoothstep(.16,.48,abs(screen.x)) * smoothstep(.04,.50,screen.y);
+          glow *= 1. - skyDim * upperSides;
+        }
         glow *= 1. + flash * t * (.3 + seed * 1.1);
         glow *= 1. + relight * (1.-t) * (.18+.6*garland);
         sparkle = step(.96,seed) * twinkle;

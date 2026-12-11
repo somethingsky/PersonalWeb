@@ -68,7 +68,7 @@ function makePhoto([name, id, accent], geometry, edge, auraTexture, anisotropy) 
   aura.scale.set(1.88,1.63,1);
   frame.add(backing,aura);
   return {
-    name, frame, aura, hover:0, focused:false, progress:1, delay:0,
+    name, frame, aura, hover:0, focused:false, progress:1, delay:0, flightSide:1,
     from:new THREE.Vector3(), fromRotation:new THREE.Quaternion(), fromScale:0,
   };
 }
@@ -123,7 +123,8 @@ export function createPhotos(scene, anisotropy) {
       for (const [index, photo] of frames.entries()) {
         const {frame} = photo;
         const focused = index === selected;
-        if (focused !== photo.focused) {
+        const focusChanged = focused !== photo.focused;
+        if (focusChanged) {
           photo.focused = focused;
           photo.from.copy(frame.position);
           photo.fromRotation.copy(frame.quaternion);
@@ -136,6 +137,7 @@ export function createPhotos(scene, anisotropy) {
         const angle = index / frames.length * Math.PI * 2 - yaw + time * .14 + expanded * .55;
         const band = Math.floor(index / 2);
         const orbitX = Math.cos(angle) * (xRadius + expanded * spread);
+        if (focusChanged) photo.flightSide = orbitX < 0 ? -1 : 1;
         const orbitY = (narrow ? 2.2 : 1.95) + band * 1.76 + Math.sin(time * .8 + index * 2) * .22;
         const orbitZ = Math.sin(angle) * (1.55 + expanded * 1.3);
         orbit.set(orbitX,orbitY,orbitZ);
@@ -151,7 +153,7 @@ export function createPhotos(scene, anisotropy) {
         const t = THREE.MathUtils.smootherstep(photo.progress,0,1);
         const rest = 1-t;
         if (t < 1) {
-          const side = orbitX < 0 ? -1 : 1;
+          const side = photo.flightSide;
           first.copy(photo.from).lerp(destination,.29).addScaledVector(right,side*.95).addScaledVector(up,1.18);
           second.copy(photo.from).lerp(destination,.70).addScaledVector(right,-side*(focused?.78:1.04))
             .addScaledVector(up,.42).addScaledVector(forward,focused ? -.70 : 1.50);

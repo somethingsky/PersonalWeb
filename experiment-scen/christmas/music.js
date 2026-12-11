@@ -4,8 +4,13 @@ export const silence = {bass: 0, mids: 0, treble: 0, pulse: 0, playing: false, b
 export function winterMusic(media) {
   let context, analyser, spectrum, overviewBands, rainbowBands;
   let bassAverage = 0;
+  let advancing = false;
   const levels = {...silence, bands: new Float32Array(bandCount)};
   media.volume = .68;
+  media.addEventListener('playing', () => { advancing = true; });
+  for (const event of ['waiting', 'pause', 'ended', 'emptied', 'error']) {
+    media.addEventListener(event, () => { advancing = false; });
+  }
 
   function connect() {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -56,8 +61,10 @@ export function winterMusic(media) {
     },
     sample(delta) {
       let bass = 0, mids = 0, treble = 0;
-      levels.playing = Boolean(analyser && context.state === 'running' && !media.paused && media.readyState >= 2);
-      if (levels.playing) {
+      levels.playing = advancing && !media.paused && !media.seeking && !media.muted && media.volume > 0 &&
+        media.readyState >= 2 && (!context || context.state === 'running');
+      const canSample = levels.playing && analyser;
+      if (canSample) {
         analyser.getByteFrequencyData(spectrum);
         bass = energy(overviewBands[0]);
         mids = energy(overviewBands[1]);
@@ -65,7 +72,7 @@ export function winterMusic(media) {
       }
       for (let index = 0; index < bandCount; index++) {
         const previous = levels.bands[index];
-        const next = levels.playing ? energy(rainbowBands[index]) : 0;
+        const next = canSample ? energy(rainbowBands[index]) : 0;
         levels.bands[index] = ease(previous, next, next > previous ? 21 : 8, delta);
       }
       bassAverage = ease(bassAverage, bass, 2.8, delta);

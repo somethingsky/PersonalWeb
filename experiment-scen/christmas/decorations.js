@@ -240,6 +240,7 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
     gifts.reflections.material.opacity = .24 * (1 - amount);
   }
 
+  let ballOrbit = 0;
   return {
     drawSpectrum: spectrum.draw,
     pick(ray) {
@@ -266,9 +267,14 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
         ring.material.opacity = opacity*(.49+.51*settled)+relight*(.34-index*.037);
       });
       drawGifts(time, amount);
+      // Keep orbital time local to the open tree. Freeze the shortest return arc during gathering.
+      if (canTouch) {
+        ballOrbit += delta * .18;
+        if (ballOrbit > Math.PI) ballOrbit -= Math.PI * 2;
+      } else if (amount === 0) ballOrbit = 0;
       for (let index = 0; index < ballCount; index++) {
         const height = .05 + (index * 23 % ballCount) / ballCount * .88;
-        const angle = index * goldenAngle - time * .18 * amount;
+        const angle = index * goldenAngle - ballOrbit * amount;
         const radius = radiusAt(height) + .12 + amount * (.75 + index % 6 * .32);
         const lift = amount * (.45 * Math.sin(time * .9 + index) + (index % 5 - 2) * .31);
         transform.position.set(Math.cos(angle) * radius, baseY + treeHeight * height + lift, Math.sin(angle) * radius)
