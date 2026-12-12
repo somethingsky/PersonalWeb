@@ -69,6 +69,28 @@ function guide(snapshot) {
   }
 }
 
+// A first install downloads a second copy of the offline shell. Leave the
+// connection free for the first track, including an initial tap to start it.
+function installOffline() {
+  const audio=document.getElementById('player-audio');
+  const deadline=performance.now()+20000;
+  function hasBuffer() {
+    const ranges=audio.buffered, now=audio.currentTime;
+    for (let i=0;i<ranges.length;i++) {
+      if (ranges.start(i)<=now && ranges.end(i)>=Math.min(now+12,audio.duration)-.1) return true;
+    }
+    return false;
+  }
+  function check() {
+    if (audio && !audio.paused && !audio.error && performance.now()<deadline && !hasBuffer()) {
+      setTimeout(check,750);
+      return;
+    }
+    navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(err=>console.warn('离线缓存不可用',err));
+  }
+  setTimeout(check,3000);
+}
+
 export function setupTools(snapshot,searchPage) {
   const $=id=>document.getElementById(id);
   const root=document.documentElement;
@@ -143,6 +165,6 @@ export function setupTools(snapshot,searchPage) {
     try {await installEvent.prompt();} finally {installEvent=null;}
   });
   if ('serviceWorker' in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(err=>console.warn('离线缓存不可用',err));
+    installOffline();
   }
 }

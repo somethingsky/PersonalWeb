@@ -44,7 +44,7 @@
 
   let tracks = [], index = 0;
   let request = 0, wantsPlayback = false, automatic = false;
-  let resumeOnReturn = false;
+  let resumeOnReturn = false, mediaTrack;
   const enabled = read('auto') !== 'off';
   // A pause survives a reload in this tab. The switch applies to future visits.
   let pending = enabled && read('paused', true) !== '1' ? 'page' : null;
@@ -188,12 +188,15 @@
     save('paused', '0', true);
     save('track', tracks[index].file, true);
     state('playing');
-    if ('mediaSession' in navigator && window.MediaMetadata) {
+    // "playing" also fires after every brief network stall. Updating the
+    // system artwork each time can start more downloads on a slow connection.
+    if ('mediaSession' in navigator && window.MediaMetadata && mediaTrack !== tracks[index]) {
       const {title, artist, cover} = tracks[index];
       navigator.mediaSession.metadata = new MediaMetadata({
         title, artist, album:'SIGNAL · 主页音乐',
-        artwork: [{src: cover || '/icon-512.png'}],
+        artwork: [cover ? {src:cover} : {src:'/icon-192.png', sizes:'192x192', type:'image/png'}],
       });
+      mediaTrack = tracks[index];
     }
   });
   audio.addEventListener('waiting', () => {

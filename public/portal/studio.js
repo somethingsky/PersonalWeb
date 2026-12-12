@@ -122,7 +122,8 @@ function project(work,compact) {
   const card=link('','/'+work.slug+'/','demo-card '+work.slug);
   const text=box('div','work-copy',el('span','eyebrow',work.kind),
     el('h3','',work.title),el('p','',work.summary),el('b','','打开作品 ↗'));
-  card.append(cover(work),text);
+  card.append(text);
+  if (!compact || !('IntersectionObserver' in window)) card.prepend(cover(work));
   if (compact) return card;
   const desc=box('div','work-intro',
     el('p','sub',work.intro),box('div','tags',...work.tags.map(t=>el('span','tag',t))),
@@ -144,6 +145,18 @@ export function lab(compact=false) {
 }
 
 export function mountStudio(page,signal) {
+  // Native lazy loading may fetch all four large illustrations at startup
+  // even though the homepage cards are several sections below the fold.
+  const preview=page.querySelector('.lab.preview');
+  if (preview && 'IntersectionObserver' in window) {
+    const observer=new IntersectionObserver(([entry])=>{
+      if (!entry.isIntersecting || signal.aborted) return;
+      observer.disconnect();
+      for (const work of works) preview.querySelector('.demo-card.'+work.slug).prepend(cover(work));
+    },{rootMargin:'480px 0px'});
+    observer.observe(preview);
+    signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+  }
   if (!matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches) return;
   for (const card of page.querySelectorAll('.demo-card')) {
     card.addEventListener('pointermove',e=>{

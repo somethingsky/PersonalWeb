@@ -21,11 +21,13 @@ async function launch(allow) {
   });
 }
 
-async function visit(browser, mobile=false, hash='#home') {
+async function visit(browser, mobile=false, hash='#home', prepare) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  page.setDefaultTimeout(12000);
+  const timeout = server ? 12000 : 40000;
+  page.setDefaultTimeout(timeout);
   page.on('pageerror', error => errors.push(error.message));
+  if (prepare) await prepare(page);
   await page.setViewport(mobile ? {width:390,height:844,isMobile:true,hasTouch:true} : {width:1366,height:820});
   // A Runtime.evaluate call with userGesture:true would change what this test measures.
   const session = await page.createCDPSession();
@@ -51,7 +53,7 @@ async function visit(browser, mobile=false, hash='#home') {
       value=await read();
       if (predicate(value)) return value;
       await wait(80);
-    } while (Date.now()-start<12000);
+    } while (Date.now()-start<timeout);
     throw Error(label+' '+JSON.stringify(value));
   }
   const click = id => mobile ? page.tap(id) : page.click(id);
@@ -180,6 +182,34 @@ async function permitted(browser) {
   console.log('PASS permitted audible autoplay without a click, persistent opt-out, opt-in');
 }
 
+async function slowFirstTrack(browser) {
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  const {page,playing,until,close} = await visit(browser,false,'#home',async p=>{
+    await p.setRequestInterception(true);
+    p.on('request',async req=>{
+      if (req.method()==='GET' && req.url().endsWith('.mp3')) await hold;
+      await req.continue().catch(()=>{});
+    });
+  });
+  await until(s=>s.state==='loading' && !s.paused,'Expected a pending track');
+  await page.waitForSelector('.lab.preview');
+  await wait(3800);
+  assert.equal(await page.evaluate(async()=>!!await navigator.serviceWorker.getRegistration()),false);
+  assert.equal(await page.$$eval('.lab.preview img',images=>images.length),0);
+  release();
+  await playing();
+  await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.active);
+  await page.evaluate(()=>document.querySelector('.lab.preview').scrollIntoView({behavior:'instant'}));
+  await page.waitForFunction(()=>{
+    const covers=[...document.querySelectorAll('.lab.preview img')];
+    return covers.length===4 && covers.every(img=>img.naturalWidth);
+  });
+  assert.equal(await page.evaluate(()=>navigator.mediaSession.metadata.artwork[0].sizes),'192x192');
+  await close();
+  console.log('PASS waiting for audio before offline install, compact artwork and lazy lab previews');
+}
+
 async function run() {
   if (!url) {
     server = spawn(process.env.PYTHON || 'python',['-B','-c',
@@ -193,7 +223,10 @@ async function run() {
   for (const allow of [false,true]) {
     const browser=await launch(allow);
     try {
-      if (allow) await permitted(browser);
+      if (allow) {
+        await permitted(browser);
+        if (server) await slowFirstTrack(browser);
+      }
       else { await firstVisit(browser); await touch(browser); }
     } finally { await browser.close(); }
   }

@@ -10,7 +10,12 @@ const request=(path,options)=>new Request(new URL(path,origin),options);
 function worker() {
   const data=new Map(), handlers={}, removed=[];
   const cache={
-    addAll(paths){ for(const path of paths) data.set(path,new Response(path)); },
+    addAll(requests){
+      for(const req of requests) {
+        const path=new URL(req.url).pathname;
+        data.set(path,new Response(path));
+      }
+    },
     add(path){ this.addAll([path]); },
     put(path,response){ data.set(path,response); },
     match(path){return data.get(path)?.clone();},
@@ -21,7 +26,7 @@ function worker() {
     delete:async name=>removed.push(name)};
   const self={addEventListener:(name,fn)=>handlers[name]=fn,skipWaiting(){},clients:{claim(){}}};
   let online=true, requests=0;
-  runInNewContext(source,{URL,Response,self,caches,location:{origin},
+  runInNewContext(source,{URL,Request,Response,self,caches,location:{origin},
     async fetch(req){
       requests++;
       if(!online) throw new Error('offline');
@@ -62,6 +67,9 @@ test('offline shell and public snapshots are recoverable without mixing other ca
   assert.equal(response.headers.has('X-Signal-Offline'),false);
   w.offline();
   assert.equal(await (await w.get('/')).text(),'/');
+  for (const art of ['/art/aurora-noel.jpg','/assets/img/aurora.webp','/icon-maskable.png']) {
+    assert.equal(await (await w.get(art)).text(),art);
+  }
   const saved=await w.get('/api/data');
   assert.equal(saved.headers.get('X-Signal-Offline'),'1');
   assert.deepEqual(await saved.json(),{path:'/api/data'});
