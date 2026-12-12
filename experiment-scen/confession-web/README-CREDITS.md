@@ -11,11 +11,10 @@
 |---------|------|---------|-------------|
 | 角色图像（豆包 Seed 娘 / DeepSeek 娘） | CC BY-NC-SA 4.0 + 上游条款 | ❌ 不可以 | ❌ 不可以，须同许可 |
 | 氛围摄影（Wikimedia Commons） | CC BY 2.0 / 3.0 / 4.0 / SA | ✅ 可以（须署名） | ✅ 可以（须署名） |
-| 背景音乐《把回忆拼好给你》 | 本站个人非商业展示已获授权 | ❌ 不可以 | ❌ 不可以 |
 | 本项目代码（HTML/CSS/JS） | 见下方"代码"一节 | 见该节 | 见该节 |
 
 **一句话**：角色图片只能**非商业**使用，且衍生作品必须以相同许可发布，
-并保留完整的作者署名链。氛围图只需署名即可。背景音乐已获本站个人非商业展示授权，其他用途需另行取得相应授权。
+并保留完整的作者署名链。氛围图只需署名即可。
 
 ---
 
@@ -177,31 +176,16 @@ DeepSeek、DeepSeek Harness、豆包、Seed 及相关名称与标识归各自所
 
 ---
 
-## 五、背景音乐
+## 五、代码
 
-**《把回忆拼好给你》- cici_**
-
-- 文件：`assets/audio/bgm.mp3`
-- 处理：由原始文件转码为 128 kbps / 44.1 kHz / 立体声（7.81 MB → 3.12 MB），
-  清除了 ID3 元数据，无其他修改
-- 本站个人非商业展示已获授权。
-  如需公开传播、商用或再分发，请自行取得版权方（词曲作者 / 演唱者 / 唱片公司）授权，
-  否则请替换为无版权音乐（如 [Free Music Archive](https://freemusicarchive.org/)、
-  [Pixabay Music](https://pixabay.com/music/)）或直接删除 `assets/audio/bgm.mp3`。
-
----
-
-## 六、代码
-
-`index.html`、`assets/css/*.css`、`assets/js/*.js`（`chars.js`、`audio.js`、`app.js`）
-为本项目原创编写。
+`index.html`、`assets/css/*.css`、`assets/js/*.js` 为本项目原创编写。
 
 第三方代码依赖：**无**。
 （`gsap.min.js` 与 `lenis.min.js` 曾作为候选下载，最终未使用，已从项目中移除。）
 
 ---
 
-## 七、免责声明
+## 六、免责声明
 
 - 本项目仅供**个人非商业**使用与学习交流。
 - 本项目**不是** DeepSeek、字节跳动（豆包/Seed）、Small-tailqwq、JAdpp、lXiaoSel1

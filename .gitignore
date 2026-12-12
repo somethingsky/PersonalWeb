@@ -8,3 +8,6 @@ DEPLOYMENT.md
 # Personal soundtrack. Kept on the workstation and mounted into the container on
 # the VPS instead of being published, because the tracks are third-party music.
 public/portal/audio/
+
+# Local background music for the confession story.
+/experiment-scen/confession-web/assets/audio/

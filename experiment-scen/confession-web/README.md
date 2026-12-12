@@ -16,6 +16,10 @@ npx serve .
 python -m http.server 8080
 ```
 
+## 背景音乐
+
+仓库不包含配乐文件。需要音乐时，在本目录下创建 `assets/audio/`，将有权使用的 MP3 文件保存为 `assets/audio/bgm.mp3`。播放器会从该路径读取音乐，无需修改代码。Git 已忽略整个音频目录。
+
 ## 八个场景
 
 | # | 场景 | 内容 |
@@ -42,7 +46,7 @@ python -m http.server 8080
 
 - **零构建**，纯 HTML + CSS + 原生 JS
 - **响应式**：桌面 / 平板 / 手机全适配，含安全区 `env(safe-area-inset-*)`
-- **背景音乐**：《把回忆拼好给你》- cici_，128 kbps / 3.4 分钟，淡入淡出切换，循环播放
+- **背景音乐**支持淡入淡出和循环播放
 - **动效**：Canvas 粒子系统（爱心树 / 花瓣 / 星点）、CSS 动画、`prefers-reduced-motion` 降级
 - **图片**：全部 WebP，按用途分级压缩
 
@@ -53,7 +57,6 @@ confession-web/
 ├── index.html
 ├── README.md
 ├── README-CREDITS.md          # 素材来源与许可（重要）
-├── .gitignore
 └── assets/
     ├── css/
     │   ├── base.css           # 设计令牌 / 背景 / 通用组件
@@ -65,8 +68,8 @@ confession-web/
     │   ├── audio.js           # 背景音乐播放器
     │   └── app.js             # 场景控制与动效
     ├── fonts/                 # Outfit / JetBrains Mono（自托管）
-    ├── audio/
-    │   └── bgm.mp3            # 背景音乐《把回忆拼好给你》
+    ├── audio/                 # 可选，本地创建，Git 忽略
+    │   └── bgm.mp3            # 自行提供的背景音乐
     └── img/
         ├── chars/             # 角色立绘、表情、头像、背景
         └── *.webp             # 氛围图
