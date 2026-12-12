@@ -20,9 +20,10 @@ function worker() {
   const caches={open:async()=>cache,keys:async()=>['another-app','signal-portal-old'],
     delete:async name=>removed.push(name)};
   const self={addEventListener:(name,fn)=>handlers[name]=fn,skipWaiting(){},clients:{claim(){}}};
-  let online=true;
+  let online=true, requests=0;
   runInNewContext(source,{URL,Response,self,caches,location:{origin},
     async fetch(req){
+      requests++;
       if(!online) throw new Error('offline');
       return new Response(JSON.stringify({path:new URL(req.url).pathname}));
     }});
@@ -34,7 +35,8 @@ function worker() {
     await Promise.all(pending);
     return result;
   }
-  return {data,removed,dispatch,get:(path,init)=>dispatch('fetch',request(path,init)),offline(){online=false;}};
+  return {data,removed,dispatch,get:(path,init)=>dispatch('fetch',request(path,init)),
+    offline(){online=false;},get requests(){return requests;}};
 }
 
 test('offline shell and public snapshots are recoverable without mixing other caches or private content',async()=>{
@@ -70,4 +72,18 @@ test('only twenty recent visited archives are kept offline',async()=>{
   assert.equal((await w.get('/api/archive/news/2026-01-01')).status,503);
   assert.equal((await w.get('/api/archive/news/2026-01-23')).status,200);
   assert.ok(w.data.has('/api/data'));
+});
+
+test('the worker loads GPU code on demand, reuses libraries and keeps live data fresh',async()=>{
+  const w=worker();
+  await w.dispatch('install');
+  const core='/vendor/three/three.core.min.js';
+  assert.equal(w.data.has(core),false);
+  await w.get(core);
+  await w.get(core);
+  await w.get('/vendor/lightweight-charts.js');
+  assert.equal(w.requests,1);
+  await w.get('/api/data');
+  await w.get('/api/data');
+  assert.equal(w.requests,3);
 });

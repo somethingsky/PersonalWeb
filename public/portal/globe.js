@@ -207,22 +207,25 @@ function webgl(THREE,canvas,geo,compact) {
   return {draw,resize,theme};
 }
 
-// Same coordinates and controls on devices without WebGL2.
+// Paint the same 3D scene while the GPU modules are in transit. This renderer
+// also stays available when WebGL2 is missing or the GPU context is lost.
 function canvasGlobe(canvas,geo) {
   const ctx=canvas.getContext('2d');
   let w,h,r,light;
   function resize(width,height,dpr) {
     canvas.width=width*dpr;canvas.height=height*dpr;
-    w=width;h=height;r=Math.min(w/3,h/2.38);
+    w=width;h=height;r=Math.min(w/2.96,h/2.52);
     ctx.setTransform(dpr,0,0,dpr,width*dpr/2,height*dpr/2);
   }
-  function draw({x,y,t,mode,hover}) {
+  function draw({x,y,t,mode,hover,pointerX,pointerY}) {
     ctx.clearRect(-w/2,-h/2,w,h);
     const cy=Math.cos(y),sy=Math.sin(y),cx=Math.cos(x),sx=Math.sin(x);
     const network=mode==='network';
     const glow=ctx.createRadialGradient(0,0,0,0,0,r*1.1);
     glow.addColorStop(0,network?'#75eeff':light?'#b2eafa':'#122e49');
-    glow.addColorStop(.92,network?'#527afa13':light?'#eefbff':'#16496c');
+    glow.addColorStop(.845,network?'#527afa13':light?'#eefbff':'#16496c');
+    glow.addColorStop(.902,network?'#527afa0c':light?'#8ac7db':'#2b9abb');
+    glow.addColorStop(.91,network?'#527afa09':light?'#8ac7db50':'#36c4ed30');
     glow.addColorStop(1,'transparent');
     ctx.fillStyle=glow;
     ctx.fillRect(-w/2,-h/2,w,h);
@@ -232,10 +235,17 @@ function canvasGlobe(canvas,geo) {
       for(let i=0;i<points.length;i+=3) {
         if (lines && i%6===0) pen=false;
         const a=points[i],b=points[i+1],c=points[i+2];
-        const z=(c*cy-a*sy)*cx+b*sx;
-        if (!network && z<0) continue;
-        const X=(a*cy+c*sy)*r,Y=((c*cy-a*sy)*sx-b*cx)*r;
-        if (!lines) ctx.rect(X,Y,size,size);
+        // Match the WebGL camera's YXZ rotation to avoid a jump on upgrade.
+        const rotated=b*sx+c*cx;
+        const z=rotated*cy-a*sy;
+        if (!network && z<0 && (a*a+b*b+c*c-z*z)<.978) continue;
+        let X=(a*cy+rotated*sy)*r,Y=(c*sx-b*cx)*r;
+        if (network && hover>.01) {
+          const dx=X-pointerX*w*.5, dy=Y+pointerY*h*.5;
+          const shift=.58*Math.exp(-8*(dx*dx+dy*dy)/(r*r))*hover;
+          X+=dx*shift; Y+=dy*shift;
+        }
+        if (!lines) ctx.rect(X-size/2,Y-size/2,size,size);
         else if(pen) ctx.lineTo(X,Y);
         else {ctx.moveTo(X,Y);pen=true;}
       }
@@ -248,7 +258,7 @@ function canvasGlobe(canvas,geo) {
     if (!network) {
       project(geo.routes,true,c+'bf',1);
       project(geo.hubs,false,light?'#1c852f':'#e1ff8d',4);
-      geo.paths.forEach((p,i)=>project(p[Math.floor(((t*.25+i*.45)%1)*160)],false,c,3));
+      geo.paths.forEach((p,i)=>project(p[Math.floor(((t*(.17+.03*(i%5))+i*.619)%1)*160)],false,c,3));
     } else {
       ctx.fillStyle='#64d8ff';
       ctx.beginPath();ctx.arc(0,0,r*(.18+.05*hover+.03*Math.sin(t*2.3)),0,tau);ctx.fill();
@@ -262,8 +272,8 @@ function canvasGlobe(canvas,geo) {
   return {resize,theme:isLight=>{light=isLight;},draw};
 }
 
-export async function initGlobe() {
-  let canvas=document.getElementById('signal-canvas');
+export function initGlobe() {
+  const canvas=document.getElementById('signal-canvas');
   const sky=document.getElementById('sky');
   const toggle=document.getElementById('scene-switch');
   const pause=document.getElementById('scene-pause');
@@ -271,15 +281,11 @@ export async function initGlobe() {
   const reduce=matchMedia('(prefers-reduced-motion:reduce)');
   const geo=makeGeometry(compact);
   const state={mode:'earth',x:.34,y:-1.84,hover:0,t:0,pointerX:0,pointerY:0};
-  let engine;
-  if (window.WebGL2RenderingContext && canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'})) {
-    try { engine=webgl(await import('/vendor/three/three.module.min.js'),canvas,geo,compact); }
-    catch {
-      const copy=canvas.cloneNode(false);
-      canvas.replaceWith(copy);canvas=copy;
-    }
-  }
-  engine ||= canvasGlobe(canvas,geo);
+  const preview=canvas.cloneNode(false);
+  preview.id='signal-projection';
+  canvas.before(preview);
+  const fallback=canvasGlobe(preview,geo);
+  let engine=fallback;
   let frame=0,last=0,visible=true,paused=reduce.matches;
   let drag=null,angleX=.34,angleY=-1.84,v=0,px=0,py=0,hover=0;
   try {
@@ -312,9 +318,30 @@ export async function initGlobe() {
   }
   function resize() {
     const rect=sky.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
+    if (!rect.width || !rect.height) return false;
     engine.resize(rect.width,rect.height,Math.min(devicePixelRatio||1,compact?1.7:2));
     sync();
+    return true;
+  }
+  function activate(next) {
+    engine=next;
+    engine.theme(document.documentElement.dataset.theme==='light');
+    if (resize()) engine.draw(state);
+    sky.classList.toggle('accelerated',engine!==fallback);
+  }
+  async function accelerate() {
+    if (!window.WebGL2RenderingContext || navigator.connection?.saveData) return;
+    try {
+      // The module also imports core. Start both requests in the same turn.
+      const [THREE]=await Promise.all([
+        import('/vendor/three/three.module.min.js'),import('/vendor/three/three.core.min.js'),
+      ]);
+      if (!canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'})) return;
+      const gpu=webgl(THREE,canvas,geo,compact);
+      canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();activate(fallback);});
+      canvas.addEventListener('webglcontextrestored',()=>activate(gpu));
+      activate(gpu);
+    } catch { activate(fallback); }
   }
   function appearance() {
     engine.theme(document.documentElement.dataset.theme==='light');
@@ -370,6 +397,7 @@ export async function initGlobe() {
   }).observe(sky);
   document.addEventListener('signal:theme',appearance);
   document.addEventListener('visibilitychange',sync);
-  resize();
   appearance();
+  if (resize()) engine.draw(state);
+  accelerate();
 }

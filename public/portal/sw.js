@@ -1,7 +1,9 @@
 // Keep an offline copy of the portal shell and the last successfully read
 // public data. No search terms, media, range responses or secrets are cached.
 const PREFIX='signal-portal-';
-const CACHE=PREFIX+'2026-12-12-v1';
+// Bump the cache version on vendor changes. Data and portal modules still
+// prefer a fresh network response on every visit.
+const CACHE=PREFIX+'2026-12-12-v2';
 const shell=[
   '/', '/signal.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest',
   '/style.css','/ambient.css','/player.css','/studio.css','/feed.css','/markets.css',
@@ -16,7 +18,9 @@ const libraries=['/vendor/three/three.module.min.js','/vendor/three/three.core.m
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(shell);
-  await Promise.allSettled([...libraries,'/api/data','/api/archive'].map(path=>cache.add(path)));
+  // The globe has a fully interactive offline projection. No need to compete
+  // with its first paint by prefetching a second copy of both Three.js modules.
+  await Promise.allSettled(['/api/data','/api/archive'].map(path=>cache.add(path)));
   await self.skipWaiting();
 })()));
 
@@ -35,6 +39,10 @@ self.addEventListener('fetch',event=>{
   if (!snapshot && !shell.includes(path) && !libraries.includes(path)) return;
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE);
+    if (path.startsWith('/vendor/')) {
+      const library=await cache.match(path);
+      if (library) return library;
+    }
     try {
       const response=await fetch(req);
       if (response.ok) {

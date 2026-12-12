@@ -30,6 +30,8 @@
 .range-chips .chip {border-radius:9px}
 .price-chart {width:100%;height:clamp(320px,33vw,450px);min-width:0;position:relative;overflow:hidden}
 .price-chart canvas {max-width:none}
+.price-chart:empty {display:grid;place-items:center;background:repeating-linear-gradient(to bottom,transparent 0 24%,var(--line) 24% calc(24% + 1px))}
+.price-chart:empty::before {content:'正在加载交互图表…';font-size:.95rem;color:var(--muted)}
 .quotes {min-height:35px;gap:6px 15px;align-items:center;font-size:1rem;margin-bottom:8px}
 .quotes time {color:var(--muted)}
 .legend::before {content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--series)}
