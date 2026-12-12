@@ -10,7 +10,7 @@ services:
       PORT: ${PORT:-8080}
       REPOS_HOURS: ${REPOS_HOURS:-168}
       NEWS_HOURS: ${NEWS_HOURS:-24}
-      MARKETS_HOURS: ${MARKETS_HOURS:-168}
+      MARKETS_HOURS: ${MARKETS_HOURS:-24}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       - personalweb-data:/data

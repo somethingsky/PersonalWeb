@@ -1,24 +1,14 @@
-/* Runs synchronously from <head> so the boot overlay is painted before the
-   body renders. The entrance is shown once per browsing session: repeat
-   visits and refreshes go straight to the site, which also keeps the heaviest
-   part of the page out of the way on reload. */
-(function () {
-  var root = document.documentElement;
-  root.classList.add('js');
-
-  var reduce = false;
+// Resolve the theme and first visit before the first paint.
+(() => {
+  const root = document.documentElement;
+  root.classList.replace('no-js', 'js');
   try {
-    reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch (error) {
-    reduce = false;
-  }
-
-  var seen = false;
-  try {
-    seen = window.sessionStorage.getItem('signal:boot') === '1';
-  } catch (error) {
-    seen = false;
-  }
-
-  if (!reduce && !seen) root.classList.add('booting');
+    const theme = localStorage.getItem('signal:theme');
+    if (theme === 'light') root.dataset.theme = theme;
+    if (localStorage.getItem('signal:welcome') || sessionStorage.getItem('signal:boot')) return;
+  } catch { /* Privacy mode. */ }
+  if (location.hash || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  root.classList.add('booting');
+  // An asset failure must never strand the visitor behind the intro.
+  window.bootWatchdog = setTimeout(() => root.classList.remove('booting'), 3200);
 })();

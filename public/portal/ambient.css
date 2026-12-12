@@ -1,0 +1,288 @@
+
+@keyframes beacon { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes spin-rev { to { transform: rotate(-360deg); } }
+/* Sweeping bands travel exactly one full container height and then reverse.
+   translateY percentages resolve against the element's own height, so the
+   needed end offset is (container / band - 1)·100%: at -100% the band sits just
+   above the frame, and at that end value its top has reached the bottom edge.
+   The previous -110%→110% pair moved the band by only 0.44 of the container,
+   which is why the sweep died mid-panel and snapped back to the top. With
+   animation-direction: alternate the band turns around instead of looping. */
+@keyframes boot-scan-y { 0% { transform: translateY(-100%); } 100% { transform: translateY(333%); } }
+@keyframes flicker { 0%, 97%, 100% { opacity: 1; } 98% { opacity: .55; } 99% { opacity: .85; } }
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+
+/* ==========================================================================
+   Entrance and optional full-length presentation.
+   ========================================================================== */
+
+.boot { display: none; }
+
+.js.booting .boot {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 42%, #0d2033 0%, #070e19 46%, #03060c 100%);
+  overflow: hidden;
+  cursor: default;
+}
+
+/* Perspective grid floor + slow-moving horizon halo */
+.boot-grid {
+  position: absolute;
+  inset: -22%;
+  background-image:
+    linear-gradient(rgba(60, 234, 255, .16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(60, 234, 255, .16) 1px, transparent 1px);
+  background-size: 66px 66px;
+  transform: perspective(540px) rotateX(64deg) translateY(12%);
+  transform-origin: 50% 62%;
+  mask-image: radial-gradient(ellipse at 50% 58%, #000 6%, transparent 62%);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 58%, #000 6%, transparent 62%);
+  animation: boot-grid 2.6s linear infinite;
+  opacity: 0;
+  transition: opacity 1s var(--ease);
+}
+.js.booting .boot[data-phase='run'] .boot-grid,
+.js.booting .boot[data-phase='ready'] .boot-grid { opacity: 1; }
+@keyframes boot-grid { from { background-position: 0 0, 0 0; } to { background-position: 0 66px, 66px 0; } }
+
+.boot-halo { position: absolute; inset: 0; pointer-events: none; }
+.boot-halo i {
+  position: absolute; left: 50%; top: 50%; border-radius: 50%; transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(60, 234, 255, .30) 0%, rgba(60, 234, 255, .07) 42%, transparent 68%);
+}
+.boot-halo i:nth-child(1) { width: 128vmin; height: 128vmin; animation: halo-pulse 7s ease-in-out infinite; }
+.boot-halo i:nth-child(2) { width: 76vmin; height: 76vmin; background: radial-gradient(circle, rgba(198, 255, 82, .16) 0%, transparent 62%); animation: halo-pulse 5.4s ease-in-out 1.4s infinite reverse; }
+@keyframes halo-pulse { 0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: .55; } 50% { transform: translate(-50%, -50%) scale(1.14); opacity: .95; } }
+
+.boot-frame {
+  position: relative;
+  width: min(680px, 90vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 8px;
+  text-align: center;
+}
+
+.boot-top {
+  display: flex; justify-content: space-between; align-items: center;
+  width: 100%; padding-bottom: 14px;
+  border-bottom: 1px solid rgba(60, 234, 255, .2);
+  font-family: var(--font-mono); font-size: var(--font-caption); letter-spacing: .12em; color: var(--cyan);
+  opacity: 0; transform: translateY(-10px);
+  animation: boot-fade .9s var(--ease) .15s forwards;
+}
+.boot-top-meta { color: var(--muted-2); letter-spacing: .22em; }
+
+/* Reticle: three dashes rings, counter-rotating, plus a lime sweep */
+.reticle {
+  width: clamp(150px, 22vh, 216px);
+  height: clamp(150px, 22vh, 216px);
+  filter: drop-shadow(0 0 26px rgba(60, 234, 255, .5));
+  opacity: 0; transform: scale(.82);
+  animation: reticle-in 1.3s var(--ease) .1s forwards;
+}
+@keyframes reticle-in { to { opacity: 1; transform: scale(1); } }
+.reticle-ring { fill: none; stroke: rgba(60, 234, 255, .55); stroke-width: 1; stroke-dasharray: 3 8; transform-origin: 120px 120px; animation: spin 11s linear infinite; }
+.reticle-ring--mid { stroke: rgba(198, 255, 82, .6); stroke-dasharray: 24 10; animation: spin-rev 7.5s linear infinite; }
+.reticle-ring--inner { stroke: rgba(60, 234, 255, .9); stroke-dasharray: 2 6; animation: spin 4.2s linear infinite; }
+.reticle-cross { stroke: rgba(60, 234, 255, .85); stroke-width: 2; stroke-linecap: round; }
+.reticle-arc { fill: none; stroke: var(--lime); stroke-width: 2.5; stroke-linecap: round; filter: drop-shadow(0 0 8px var(--lime)); animation: spin 2.2s linear infinite; transform-origin: 120px 120px; }
+.reticle-arc--b { stroke: var(--cyan); animation: spin-rev 1.5s linear infinite; filter: drop-shadow(0 0 8px var(--cyan)); }
+
+/* Oversized wordmark that drifts up while the sequence runs */
+.boot-word {
+  margin: 0;
+  font-family: 'Orbitron', var(--font-display);
+  font-weight: 900;
+  font-size: clamp(38px, 9vw, 96px);
+  letter-spacing: .26em;
+  line-height: 1;
+  color: transparent;
+  background: linear-gradient(100deg, rgba(60, 234, 255, .95), rgba(198, 255, 82, .9) 48%, rgba(60, 234, 255, .95));
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 0 30px rgba(60, 234, 255, .45));
+  animation: word-sheen 6s ease-in-out infinite;
+}
+@keyframes word-sheen { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+
+/* ---- Run: the long readout ---- */
+.boot-run {
+  display: none;
+  width: 100%;
+  flex-direction: column;
+  gap: 12px;
+  animation: boot-fade .7s var(--ease) both;
+}
+.boot[data-phase='run'] .boot-run,
+.boot[data-phase='ready'] .boot-run { display: flex; }
+
+.boot-log {
+  width: 100%; height: 190px; margin: 0; padding: 0; list-style: none;
+  font-family: var(--font-mono); font-size: var(--font-small); line-height: 1.85;
+  color: var(--muted); text-align: left; overflow: hidden;
+}
+.boot-log li { display: flex; gap: 10px; white-space: nowrap; opacity: 0; transform: translateX(-10px); animation: log-in .4s var(--ease) forwards; }
+.boot-log li b { color: var(--lime); font-weight: 500; flex: none; }
+.boot-log li i { font-style: normal; flex: none; color: var(--cyan-dim); }
+.boot-log li span:last-child { margin-left: auto; color: var(--cyan); }
+@keyframes log-in { to { opacity: 1; transform: none; } }
+
+.boot-meter { position: relative; width: 100%; height: 2px; background: rgba(60, 234, 255, .16); overflow: hidden; }
+.boot-meter span { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, var(--cyan), var(--lime)); box-shadow: 0 0 16px rgba(198, 255, 82, .85); transition: width .3s var(--ease); }
+.boot-meta { display: flex; justify-content: space-between; width: 100%; font-family: var(--font-mono); font-size: var(--font-caption); letter-spacing: .08em; color: var(--muted-2); }
+.boot-meta span:last-child { color: var(--cyan); font-variant-numeric: tabular-nums; }
+
+.boot-scan {
+  /* 30vh band in a 100vh overlay: 333% of its own height is exactly 100vh, so
+     the band's top reaches the bottom edge just as the direction reverses. */
+  position: absolute; top: 0; left: 0; right: 0; height: 30vh;
+  background: linear-gradient(180deg, transparent, rgba(60, 234, 255, .06) 45%, rgba(60, 234, 255, .16) 50%, rgba(60, 234, 255, .06) 55%, transparent);
+  animation: boot-scan-y 5.6s linear infinite alternate;
+  will-change: transform;
+  pointer-events: none;
+}
+
+@keyframes boot-fade { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 700px) {
+  .boot-log { height: 150px; font-size: var(--font-caption); line-height: 1.8; }
+  .boot-top { flex-wrap: wrap; gap: 6px 12px; }
+  .boot-frame { gap: 16px; }
+  .boot-word { letter-spacing: .18em; }
+}
+
+/* ==========================================================================
+   Backdrop layers
+   ========================================================================== */
+
+.backdrop { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; background: radial-gradient(ellipse 90% 60% at 50% -10%, #122338 0%, #0a1120 46%, #060a13 100%); }
+
+.backdrop-grid {
+  position: absolute; inset: 0;
+  background-image: linear-gradient(rgba(34, 230, 255, .07) 1px, transparent 1px), linear-gradient(90deg, rgba(34, 230, 255, .07) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(ellipse 76% 58% at 50% 32%, #000 25%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 76% 58% at 50% 32%, #000 25%, transparent 78%);
+}
+
+/* Aurora curtains — three slow colour ribbons hugging the page edges.
+   The blur and the screen blend are back, because they are what make the
+   ribbons read as light rather than as flat gradients. They stay affordable
+   because only `transform` is animated: the filter and the blend result are
+   cached once per layer and the compositor just moves the finished texture,
+   so no gaussian is recomputed per frame. */
+.aurora { position: absolute; inset: 0; overflow: hidden; opacity: .62; }
+.aurora::before, .aurora::after, .aurora i {
+  content: ''; position: absolute; display: block; border-radius: 50%;
+  filter: blur(64px);
+  mix-blend-mode: screen;
+  transform: translate3d(0, 0, 0);
+}
+.aurora::before {
+  width: 78vw; height: 44vw; left: -22vw; top: -20vw;
+  background: radial-gradient(closest-side ellipse, rgba(60, 234, 255, .62) 0%, rgba(60, 234, 255, .26) 46%, rgba(60, 234, 255, .08) 68%, transparent 82%);
+  animation: aurora-drift-a 26s ease-in-out infinite;
+}
+.aurora::after {
+  width: 70vw; height: 42vw; right: -24vw; top: 6vh;
+  background: radial-gradient(closest-side ellipse, rgba(198, 255, 82, .46) 0%, rgba(198, 255, 82, .18) 46%, transparent 80%);
+  animation: aurora-drift-b 34s ease-in-out infinite;
+}
+.aurora i {
+  width: 64vw; height: 38vw; left: 18vw; bottom: -18vw;
+  background: radial-gradient(closest-side ellipse, rgba(255, 84, 180, .44) 0%, rgba(120, 90, 255, .18) 50%, transparent 82%);
+  animation: aurora-drift-c 42s ease-in-out infinite;
+}
+@keyframes aurora-drift-a { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(6vw, 4vh, 0) scale(1.12); } }
+@keyframes aurora-drift-b { 0%, 100% { transform: translate3d(0, 0, 0) scale(1.04); } 50% { transform: translate3d(-7vw, 6vh, 0) scale(.94); } }
+@keyframes aurora-drift-c { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-5vw, -5vh, 0) scale(1.14); } }
+
+/* Fireflies.
+   The box-shadow halo is back for the glow, but the drift still lives on
+   transform alone so the shadow is part of the dot's cached texture rather than
+   something repainted every frame. */
+.fireflies { position: absolute; inset: 0; overflow: hidden; }
+.firefly {
+  position: absolute; width: var(--size, 5px); height: var(--size, 5px);
+  border-radius: 50%;
+  background: var(--tint, #c6ff52);
+  box-shadow: 0 0 10px 3px var(--tint, #c6ff52), 0 0 24px 8px color-mix(in srgb, var(--tint, #c6ff52) 45%, transparent);
+  opacity: 0;
+  animation: firefly-move var(--dur, 26s) linear var(--delay, 0s) infinite;
+}
+/* Opacity and transform only: both are compositor-only properties. */
+@keyframes firefly-move {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  10%  { opacity: var(--peak, .9); }
+  25%  { transform: translate3d(var(--dx1, 40px), var(--dy1, -60px), 0); opacity: calc(var(--peak, .9) * .4); }
+  40%  { opacity: var(--peak, .9); }
+  50%  { transform: translate3d(var(--dx2, -30px), var(--dy2, -110px), 0); opacity: calc(var(--peak, .9) * .5); }
+  62%  { opacity: var(--peak, .9); }
+  75%  { transform: translate3d(var(--dx3, 25px), var(--dy3, -40px), 0); opacity: calc(var(--peak, .9) * .35); }
+  88%  { opacity: var(--peak, .9); }
+  100% { transform: translate3d(0, 0, 0); opacity: 0; }
+}
+
+/* The gradient is already soft, but the blur is what makes it read as a lamp
+   rather than as a hard-edged circle. Kept, with the float still on transform. */
+.backdrop-glow {
+  position: absolute; width: 62vw; height: 62vw; max-width: 880px; max-height: 880px;
+  right: -14vw; top: -18vw; border-radius: 50%;
+  background: radial-gradient(circle, rgba(60, 234, 255, .26) 0%, rgba(60, 234, 255, .09) 40%, transparent 68%);
+  filter: blur(14px);
+  animation: float 16s ease-in-out infinite;
+}
+.backdrop-glow::after {
+  content: ''; position: absolute; left: -34vw; top: 56vw; width: 54vw; height: 54vw; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 84, 180, .18) 0%, transparent 64%);
+}
+
+/* Scanlines are painted as translucent white so the layer stays a plain paint
+   instead of forcing the whole viewport into a blend group. */
+.backdrop-scan {
+  position: absolute; inset: 0;
+  background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .028) 0 1px, transparent 1px 3px);
+  opacity: .6;
+}
+
+.backdrop-noise {
+  position: absolute; inset: 0; opacity: .1;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+}
+
+
+.boot-actions {display:flex;gap:16px;align-items:center}
+.boot-actions button {color:#b5eafa;border-color:#377080;background:#091c33}
+.boot-actions button:hover {color:#b6ff69;border-color:currentColor}
+.boot-actions #boot-skip {border-color:#69ddf1}
+.boot .boot-log {height:160px}
+.boot-log li span {min-width:0;overflow:hidden;text-overflow:ellipsis}
+.boot {--lime:#c6ff52;--cyan:#3ceaff;--muted:#b2c4da;--muted-2:#acbed3}
+.boot .boot-top-meta {letter-spacing:.1em}
+.backdrop-grid {opacity:.55}
+.backdrop-scan {opacity:.18}
+.aurora {opacity:.34}
+.backdrop-glow,.fireflies {opacity:.44}
+[data-theme=light] .backdrop {background:linear-gradient(145deg,#e5f2fc,#f9fbff 50%,#edf4fa)}
+[data-theme=light] .backdrop-grid {background-image:linear-gradient(#4783aa18 1px,transparent 1px),linear-gradient(90deg,#4783aa18 1px,transparent 1px)}
+[data-theme=light] :is(.aurora,.backdrop-glow,.fireflies) {opacity:.21}
+@media (max-height:720px),(max-width:500px) {
+  .boot .boot-frame {gap:12px}
+  .boot .reticle {width:min(16vh,132px);height:min(16vh,132px)}
+  .boot .boot-word {font-size:clamp(27px,8vw,58px)}
+  .boot .boot-log {height:144px;line-height:1.7;font-size:13px}
+  .boot-actions button {font-size:.88rem;padding:9px 12px}
+}
+@media (max-height:520px) {
+  .boot .reticle,.boot .boot-top,.boot .boot-log {display:none}
+}

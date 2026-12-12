@@ -35,7 +35,7 @@ function field({count, point, opacity = 1, reveal = 0, fall = 0, soft = 0, motio
       uniform float time, morph, pixels, flash, opacity, reveal, fall;
       uniform float motion, panorama, viewportSpread, relight, garland, musicPulse, skyDim;
       varying vec3 hue;
-      varying float glow, sparkle;
+      varying float glow, sparkle, defocus;
       void main() {
         float delay = (.08 + .12*motion)*seed + .13 * clamp(position.y / 8., 0., 1.);
         float t = smoothstep(delay, .62 + .37 * seed, morph);
@@ -56,12 +56,16 @@ function field({count, point, opacity = 1, reveal = 0, fall = 0, soft = 0, motio
           p.y = mod(position.y - time * fall * (.65 + .7*seed), 15.) - .9;
           p.x += (sin(time * (.39 + seed*.4) + phase)*.45 + .38*sin(time*.16+phase)) * sqrt(fall);
           p.z += cos(time*.31+phase)*.20;
+          if (fall > .9) p.z += 1.05*sin(time*.57+phase);
         }
         vec4 mv = modelViewMatrix * vec4(p, 1.);
         gl_Position = projectionMatrix * mv;
         gl_PointSize = clamp(diameter * pixels * 21. / max(1., -mv.z), 1., 56.);
         float twinkle = .64 + .36 * sin(time*(.62 + 3.*seed) + phase);
         glow = opacity * mix(1., smoothstep(.15,.78,t), reveal) * twinkle;
+        defocus = fall > .9 ? 1.-smoothstep(1.4,7.,-mv.z) : 0.;
+        gl_PointSize = min(76.,gl_PointSize * (1. + defocus*.96));
+        glow *= (1.-defocus*.55) * smoothstep(.3,2.,-mv.z);
         if (skyDim > .001) {
           vec2 screen = gl_Position.xy / max(.001, gl_Position.w);
           float upperSides = smoothstep(.16,.48,abs(screen.x)) * smoothstep(.04,.50,screen.y);
@@ -83,7 +87,7 @@ function field({count, point, opacity = 1, reveal = 0, fall = 0, soft = 0, motio
     fragmentShader:`
       uniform float soft;
       varying vec3 hue;
-      varying float glow, sparkle;
+      varying float glow, sparkle, defocus;
       void main() {
         vec2 p = abs(gl_PointCoord-.5)*2.;
         float r = length(p);
@@ -94,6 +98,8 @@ function field({count, point, opacity = 1, reveal = 0, fall = 0, soft = 0, motio
         float halo = exp(-3.7*r*r);
         float crossLight = (exp(-p.x * 23.) + exp(-p.y * 23.)) * edge * sparkle * .20;
         float light = mix(.78*core+.25*inner+.16*halo, .74*halo, soft);
+        light = mix(light, .32*exp(-2.*r*r)+.12*exp(-47.*(r-.52)*(r-.52)), defocus);
+        crossLight *= 1.-defocus;
         gl_FragColor = vec4(hue, min(1., glow * (light*edge+crossLight)));
         #include <colorspace_fragment>
       }`,

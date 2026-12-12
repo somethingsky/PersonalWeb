@@ -1,7 +1,4 @@
-// Verifies the two animation/colour fixes from the first round of feedback:
-//   1. the hero and signal-panel scanlines sweep down AND back up instead of
-//      snapping to the top when they reach the bottom
-//   2. the two hero buttons share one background
+// Smoke-check the full boot replay, interactive globe and laboratory route.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -61,10 +58,9 @@ async function main() {
   await send('Page.navigate', { url });
   await sleep(1200);
 
-  // The entrance overlay is what carries the boot scanline, so it must be
-  // visible: do NOT pre-set the boot flag here.
-  await send('Page.reload', { ignoreCache: true });
-  await sleep(1200);
+  // Full replay is opt-in. The ordinary welcome now lasts under two seconds.
+  await evalJs("document.getElementById('replay').click()");
+  await sleep(500);
 
   const anim = await evalJs(`(() => {
     const scan = document.querySelector('.boot-scan');
@@ -113,58 +109,33 @@ async function main() {
   check('boot scanline: no teleport back to the top', maxJump <= travel.container * 0.55,
     `largestStep=${maxJump} of ${travel.container}`);
 
-  // The signal panel's decorative sweep must follow the same rule.
-  await evalJs("try{sessionStorage.setItem('signal:boot','1')}catch(e){}");
-  await send('Page.reload', { ignoreCache: true });
-  await sleep(4200);
-  const panelAnim = await evalJs(`(() => {
-    const chromeEl = document.querySelector('.panel-chrome');
-    if (!chromeEl) return { missing: true };
-    const after = getComputedStyle(chromeEl, '::after');
-    return { name: after.animationName, direction: after.animationDirection,
-      iteration: after.animationIterationCount, height: after.height };
-  })()`);
-  check('signal panel scanline: dedicated keyframes', panelAnim.name === 'panel-scan-y', `name=${panelAnim.name}`);
-  check('signal panel scanline: alternates too', panelAnim.direction === 'alternate', `direction=${panelAnim.direction}`);
-
-  const panelTravel = await evalJs(`(async () => {
-    const chromeEl = document.querySelector('.panel-chrome');
-    const box = chromeEl.getBoundingClientRect();
-    const band = box.height;
-    // Read the pseudo-element's transform over time.
-    const samples = [];
-    for (let i = 0; i < 20; i += 1) {
-      const t = getComputedStyle(chromeEl, '::after').transform;
-      const m = /matrix\\(1, 0, 0, 1, 0, ([-\\.0-9e]+)\\)/.exec(t);
-      samples.push(m ? Math.round(Number(m[1])) : null);
-      await new Promise((res) => setTimeout(res, 260));
-    }
-    return { band: Math.round(band), samples };
-  })()`);
-  const nums = panelTravel.samples.filter((n) => n !== null);
-  check('signal panel scanline: actually animates', nums.length >= 15 && new Set(nums).size > 5,
-    `distinct=${new Set(nums).size} of ${nums.length}`);
-
-  // Both hero buttons must share one background.
-  const buttons = await evalJs(`(() => {
-    const read = (sel) => {
-      const el = document.querySelector(sel);
-      if (!el) return null;
-      const cs = getComputedStyle(el);
-      return { bgImage: cs.backgroundImage, bgColor: cs.backgroundColor };
+  await evalJs("document.getElementById('boot-skip').click()");
+  await sleep(650);
+  const panel = await evalJs(`(() => {
+    const canvas = document.querySelector('#signal-canvas');
+    const rect = canvas.getBoundingClientRect();
+    return {
+      size: [canvas.width,canvas.height,rect.width,rect.height],
+      pins: [...document.querySelectorAll('#sky a')].map(a=>a.hash),
+      welcome: document.documentElement.classList.contains('booting'),
+      title: document.getElementById('hero-heading').textContent,
+      actions: [...document.querySelectorAll('.hero-links a')].map(a=>a.hash),
     };
-    return { primary: read('.btn--primary'), ghost: read('.btn--ghost') };
   })()`);
-  check('hero buttons: primary and ghost share the same fill',
-    buttons.primary && buttons.ghost && buttons.primary.bgImage === buttons.ghost.bgImage,
-    `primary=${buttons.primary && buttons.primary.bgImage.slice(0, 70)} ghost=${buttons.ghost && buttons.ghost.bgImage.slice(0, 70)}`);
-
-  // The headline must no longer carry the trailing ideographic full stop.
-  const heading = await evalJs(`(() => {
-    const h = document.querySelector('.hero-title');
-    return { text: h ? h.textContent.replace(/\\s+/g, '') : null };
-  })()`);
-  check('headline: the trailing period is gone', heading.text && !heading.text.endsWith('。'), `text=${heading.text}`);
+  check('skip dismisses the welcome', !panel.welcome, String(panel.welcome));
+  check('hero scene is sized', panel.size.every(x=>x>0), panel.size.join(','));
+  check('all four beacons exist', ['#repos','#news','#markets','#lab'].every(k=>panel.pins.includes(k)),panel.pins.join(','));
+  check('personal headline and actions', panel.title.includes('探索技术') &&
+    panel.actions.includes('#briefing') && panel.actions.includes('#lab'), panel.title);
+  await evalJs("document.querySelector('.header nav a[href=\"#lab\"]').click()");
+  await sleep(350);
+  const lab = await evalJs(`(() => ({
+    route:location.hash, heading:document.querySelector('#page h1')?.textContent,
+    selected:document.querySelector('.header nav a[aria-current=page]')?.hash,
+    works:document.querySelectorAll('#page .demo-card').length
+  }))()`);
+  check('lab is an independent page', lab.route==='#lab' && lab.selected==='#lab' &&
+    lab.heading==='网页实验室' && lab.works===2,JSON.stringify(lab));
 
   for (const r of results) console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + '  [' + r.detail + ']');
   const failed = results.filter((r) => !r.ok).length;

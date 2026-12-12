@@ -131,14 +131,14 @@ const closeButton = document.querySelector('#close-photo');
 function renderHint() {
   updateCue();
   if (selected >= 0) {
-    const guide = touchInput ? '左右划换片 · 双指缩放 · 下划收起' : '用右侧箭头切换，点相框或空白处关闭';
+    const guide = touchInput ? '左右划换片 · 双指缩放 · 下划收起' : '左右切换 · 滚轮缩放 · 轻点收起';
     hint.textContent = scene.photoName(selected) + ' · ' + (selected + 1) + ' / ' + scene.photoCount + ' · ' + guide;
   } else {
     const controls = [
       expanded ? '点灯带内侧聚合' : '点树身附近散开',
       autoRotate() ? '随音乐旋转' : touchInput ? '单指拖动旋转' : '拖动旋转',
       touchInput ? '双指缩放' : '滚轮缩放',
-      '点相框看照片',
+      touchInput ? '点相框看照片' : '点相框或按 P 看照片',
     ];
     if (expanded && !reduced.matches) controls.push(touchInput ? '轻划礼物或彩球' : '掠过礼物和彩球');
     hint.replaceChildren();
@@ -153,8 +153,9 @@ function renderHint() {
 function renderState() {
   scene.setState(expanded, selected);
   navigation.hidden = selected < 0;
+  winter.toggleAttribute('data-viewing', selected >= 0);
   stage.setAttribute('aria-pressed', String(expanded));
-  stage.setAttribute('aria-label', expanded ? '聚合圣诞树' : '散开圣诞树');
+  stage.setAttribute('aria-label', selected >= 0 ? '收起当前相框' : expanded ? '聚合圣诞树' : '散开圣诞树');
   renderHint();
 }
 
@@ -197,7 +198,18 @@ try {
   nextButton.addEventListener('click', () => focusPhoto(selected + 1));
   closeButton.addEventListener('click', closePhoto);
   document.addEventListener('keydown', event => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === 'Escape') closePhoto();
+    if (event.key.toLowerCase() === 'p' && !event.repeat && selected < 0) {
+      event.preventDefault();
+      focusPhoto(0);
+      return;
+    }
+    if (selected >= 0 && ['+', '=', '-', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+      event.preventDefault();
+      scene.zoomPhoto(event.key === '-' || event.key === 'ArrowDown' ? 1/1.1 : 1.1);
+      return;
+    }
     if (selected >= 0 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault();
       focusPhoto(selected + (event.key === 'ArrowLeft' ? -1 : 1));

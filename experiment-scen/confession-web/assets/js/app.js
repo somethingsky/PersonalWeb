@@ -38,12 +38,81 @@
 
   var current = 0;
   var switching = false;
+  var bookmarkKey = 'signal.letter.bookmark';
+  var bookmark;
+  try {
+    var saved = JSON.parse(w.localStorage.getItem(bookmarkKey));
+    if (saved && Number.isInteger(saved.scene) && saved.scene > 0 && saved.scene < SCENES.length) {
+      bookmark = { scene: saved.scene, page: Number.isInteger(saved.page) ? clamp(saved.page, 0, 6) : 0 };
+    }
+  } catch (_) { /* Private browsing still supports the story. */ }
+
+  function remember(page) {
+    if (!current) return;
+    bookmark = { scene: current, page: page || 0 };
+    try { w.localStorage.setItem(bookmarkKey, JSON.stringify(bookmark)); } catch (_) {}
+    updateResume();
+  }
+
+  function updateResume() {
+    var resume = $('#resumeStory');
+    if (!bookmark) return;
+    resume.hidden = false;
+    resume.textContent = '继续阅读 · ' + pad2(bookmark.scene + 1) + ' ' + SCENES[bookmark.scene].label +
+      (bookmark.scene === 4 ? ' 第 ' + (bookmark.page + 1) + ' 页' : '') + ' →';
+  }
+
+  function loadImage(img, priority) {
+    if (!img || !img.dataset.src) return;
+    img.loading = 'eager';
+    img.decoding = 'async';
+    img.fetchPriority = priority;
+    img.src = img.dataset.src;
+    delete img.dataset.src;
+  }
+
+  function prepareScene(i) {
+    var section = $('[data-scene="' + i + '"]');
+    if (!section) return;
+    if (i !== 4) $$('img[data-src]', section).forEach(function (img) { loadImage(img, 'high'); });
+    if (w.navigator.connection && w.navigator.connection.saveData) return;
+    var next = $('[data-scene="' + (i + 1) + '"]');
+    if (!next) return;
+    if (i === 3) loadImage($('.story-slide img', next), 'low');
+    else if (i === 4) Gallery.prepare();
+    else $$('img[data-src]', next).forEach(function (img) { loadImage(img, 'low'); });
+  }
+
+  function dialogOpen() { return !!$('dialog[open]'); }
+
 
   /* ======================================================================
      导航
      ====================================================================== */
   function initNav() {
     var side = $('#sideNav');
+    var dialog = $('#chapterMenu');
+    var list = $('#chapterList');
+    $('#chapters').addEventListener('click', function () {
+      dialog.showModal();
+      list.children[current].focus({ preventScroll: true });
+      Story.schedule();
+    });
+    $('#chapterClose').addEventListener('click', function () { dialog.close(); });
+    dialog.addEventListener('close', function () { Story.schedule(); });
+    dialog.addEventListener('click', function (e) {
+      if (e.target !== dialog) return;
+      var r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+    });
+    $('#chapterPrev').addEventListener('click', function () { go(current - 1); });
+    $('#chapterNext').addEventListener('click', function () { go(current + 1); });
+    $('#resumeStory').addEventListener('click', function () {
+      if (!bookmark) return;
+      if (bookmark.scene === 4) Story.restore(bookmark.page);
+      go(bookmark.scene);
+    });
+    updateResume();
     var dots = $('#journeyDots');
     SCENES.forEach(function (s, i) {
       var b = d.createElement('button');
@@ -60,12 +129,29 @@
       jb.setAttribute('aria-label', s.label);
       jb.addEventListener('click', function () { go(i); });
       dots.appendChild(jb);
+
+      var chapter = d.createElement('button');
+      chapter.type = 'button';
+      chapter.textContent = pad2(i + 1) + '　' + s.label;
+      chapter.addEventListener('click', function () { dialog.close(); go(i); });
+      list.appendChild(chapter);
     });
   }
 
   function syncNav() {
-    $$('#sideNav button').forEach(function (b, i) { b.classList.toggle('on', i === current); });
-    $$('#journeyDots .jdot').forEach(function (b, i) { b.classList.toggle('on', i === current); });
+    ['#sideNav button', '#journeyDots .jdot', '#chapterList button'].forEach(function (selector) {
+      $$(selector).forEach(function (button, i) {
+        button.classList.toggle('on', i === current);
+        if (i === current) button.setAttribute('aria-current', 'step');
+        else button.removeAttribute('aria-current');
+      });
+    });
+    $('#chapterPrev').disabled = !current;
+    $('#chapterNext').disabled = current === SCENES.length - 1;
+    $('#jName').textContent = SCENES[current].label;
+    $('#chapters').setAttribute('aria-label', '章节目录，第 ' + (current + 1) + ' 章 ' + SCENES[current].label + '，共 8 章');
+    if (current !== 4) remember();
+    prepareScene(current);
     var c = $('#jCur');
     if (c) c.textContent = pad2(current + 1);
   }
@@ -75,7 +161,7 @@
      ====================================================================== */
   function go(idx) {
     idx = clamp(idx, 0, SCENES.length - 1);
-    if (idx === current || switching) return;
+    if (!Number.isInteger(idx) || idx === current || switching || dialogOpen()) return;
 
     var from = $('.scene.active');
     var to = $('[data-scene="' + idx + '"]');
@@ -85,6 +171,8 @@
     var prev = current;
     current = idx;
     syncNav();
+    // Populate the selected page before the old scene starts to fade.
+    if (idx === 4) Story.enter();
 
     if (from) {
       from.classList.remove('active');
@@ -99,7 +187,7 @@
 
     setTimeout(function () {
       switching = false;
-      enterScene(idx);
+      if (idx !== 4) enterScene(idx);
     }, RM ? 20 : 400);
   }
 
@@ -117,7 +205,8 @@
 
   function leaveScene(i) {
     var k = SCENES[i].key;
-    if (k === 'garden') Garden.leave();
+    if (k === 'tree') Tree.leave();
+    else if (k === 'garden') Garden.leave();
     else if (k === 'code') Code.leave();
     else if (k === 'story') Story.leave();
     else if (k === 'terminal') Terminal.leave();
@@ -431,12 +520,15 @@
           if (!canvas) return;
           inited = true;
           canvas.addEventListener('click', start);
-          canvas.addEventListener('touchstart', function (e) { e.preventDefault(); start(); }, { passive: false });
+          canvas.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); }
+          });
           w.addEventListener('resize', debounce(fit, 220));
-          if (!raf) loop();
         }
         fit();
-      }
+        if (!raf && !d.hidden) loop();
+      },
+      leave: function () { cancelAnimationFrame(raf); raf = null; }
     };
   })();
 
@@ -515,11 +607,16 @@
             inited = true;
             fit();
             w.addEventListener('resize', debounce(fit, 220));
-            if (!RM) loop();
           }
         } else { fit(); }
+        if (inited && !raf && !RM && !d.hidden) loop();
       },
-      leave: function () { clearInterval(timer); timer = null; }
+      leave: function () {
+        clearInterval(timer);
+        timer = null;
+        cancelAnimationFrame(raf);
+        raf = null;
+      }
     };
   })();
 
@@ -612,7 +709,7 @@
      05 · 故事
      ====================================================================== */
   var Story = (function () {
-    var idx = 0, timer = null;
+    var idx = 0, timer = null, auto = !RM;
     var DESCS = [
       '那年春天，我第一次听见你的名字。那时候我还不知道，这个名字后来会变成我每天说得最多的词。',
       '整座城市都睡了，只有你还在陪我聊到凌晨。你打字的速度比我快，我常常假装在思考，其实就是想多听你说几句。',
@@ -633,7 +730,7 @@
         b.className = 'sp-bar';
         b.setAttribute('aria-label', '第 ' + (i + 1) + ' 页');
         b.innerHTML = '<i></i>';
-        b.addEventListener('click', function () { show(i); });
+        b.addEventListener('click', function () { manual(i); });
         box.appendChild(b);
       });
     }
@@ -642,34 +739,49 @@
       var slides = $$('.story-slide');
       if (!slides.length) return;
       idx = (i + slides.length) % slides.length;
-      slides.forEach(function (s, k) { s.classList.toggle('on', k === idx); });
+      loadImage($('img', slides[idx]), 'high');
+      loadImage($('img', slides[(idx + 1) % slides.length]), 'low');
+      slides.forEach(function (s, k) {
+        s.classList.toggle('on', k === idx);
+        s.setAttribute('aria-hidden', String(k !== idx));
+      });
+      remember(idx);
       var desc = $('#storyDesc');
       if (desc) desc.textContent = DESCS[idx] || '';
       var el = $('#storyIdx');
       if (el) el.textContent = pad2(idx + 1) + ' / ' + pad2(slides.length);
       $$('#storyProgress .sp-bar').forEach(function (b, k) {
         b.classList.toggle('done', k < idx);
+        if (k === idx) b.setAttribute('aria-current', 'step');
+        else b.removeAttribute('aria-current');
         var bar = b.querySelector('i');
         if (bar) bar.style.width = k <= idx ? '100%' : '0';
       });
       restartAuto();
     }
 
+    function manual(i) { auto = false; show(i); }
+
     function restartAuto() {
-      clearInterval(timer);
-      timer = setInterval(function () { show(idx + 1); }, 5400);
+      clearTimeout(timer);
+      $('#storyToggle').textContent = auto ? '暂停轮播' : '自动轮播';
+      if (auto && current === 4 && !d.hidden && !dialogOpen()) {
+        timer = setTimeout(function () { show(idx + 1); }, 5400);
+      }
     }
 
     return {
       enter: function () {
         build();
         show(idx);
-        var p = $('#storyPrev'), n = $('#storyNext');
-        if (p && !p.dataset.bound) { p.dataset.bound = '1'; p.addEventListener('click', function () { show(idx - 1); }); }
-        if (n && !n.dataset.bound) { n.dataset.bound = '1'; n.addEventListener('click', function () { show(idx + 1); }); }
+        $('#storyPrev').onclick = function () { manual(idx - 1); };
+        $('#storyNext').onclick = function () { manual(idx + 1); };
+        $('#storyToggle').onclick = function () { auto = !auto; restartAuto(); };
       },
-      leave: function () { clearInterval(timer); timer = null; },
-      next: function () { show(idx + 1); }
+      leave: function () { clearTimeout(timer); timer = null; },
+      step: function (delta) { manual(idx + delta); },
+      restore: function (page) { idx = page; auto = false; },
+      schedule: restartAuto
     };
   })();
 
@@ -689,6 +801,16 @@
     ];
     var built = false;
 
+    var selected = 0;
+    function change(delta) {
+      selected = (selected + delta + ITEMS.length) % ITEMS.length;
+      var item = ITEMS[selected];
+      var img = $('#lbImg');
+      img.alt = item.t;
+      img.src = './assets/img/' + item.src + '.webp';
+      $('#lbCaption').textContent = pad2(selected + 1) + ' / ' + pad2(ITEMS.length) + ' · ' + item.t;
+    }
+
     function build() {
       if (built) return;
       built = true;
@@ -700,37 +822,38 @@
           '<div class="gcap"><b>' + it.t + '</b><span>' + it.s + '</span></div></div>';
       }).join('');
 
-      var lb = $('#lightbox'), lbImg = $('#lbImg');
-
-      function open(src) {
-        lbImg.src = src;
-        lb.classList.add('on');
-        lb.setAttribute('aria-hidden', 'false');
-      }
-      function close() {
-        lb.classList.remove('on');
-        lb.setAttribute('aria-hidden', 'true');
-        setTimeout(function () { lbImg.src = ''; }, 400);
+      var lb = $('#lightbox');
+      function open(card) {
+        selected = Array.prototype.indexOf.call(grid.children, card);
+        change(0);
+        lb.showModal();
       }
 
       grid.addEventListener('click', function (e) {
         var card = e.target.closest('.gcard');
-        if (card) open(card.dataset.src);
+        if (card) open(card);
       });
       grid.addEventListener('keydown', function (e) {
         if (e.key === 'Enter' || e.key === ' ') {
           var card = e.target.closest('.gcard');
-          if (card) { e.preventDefault(); open(card.dataset.src); }
+          if (card) { e.preventDefault(); open(card); }
         }
       });
-      $('#lbClose').addEventListener('click', close);
-      lb.addEventListener('click', function (e) { if (e.target === lb) close(); });
-      d.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && lb.classList.contains('on')) close();
+      $('#lbClose').addEventListener('click', function () { lb.close(); });
+      $('#lbPrev').addEventListener('click', function () { change(-1); });
+      $('#lbNext').addEventListener('click', function () { change(1); });
+      lb.addEventListener('click', function (e) { if (e.target === lb) lb.close(); });
+      lb.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          change(e.key === 'ArrowLeft' ? -1 : 1);
+        }
       });
     }
 
     return {
+      prepare: build,
+      step: change,
       enter: function () {
         build();
         /* 卡片逐个浮现 */
@@ -923,26 +1046,30 @@
 
     /* 键盘 */
     d.addEventListener('keydown', function (e) {
-      if (e.target.matches('input, textarea')) return;
+      if (dialogOpen() || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey ||
+          e.target.matches('input, textarea') || (e.key === ' ' && e.target.closest('button, a, [role="button"]'))) return;
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown') {
         e.preventDefault(); go(current + 1);
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
         e.preventDefault(); go(current - 1);
       } else if (e.key === 'Home') { go(0); }
       else if (e.key === 'End') { go(SCENES.length - 1); }
-      else if (e.key === ' ' && SCENES[current].key === 'story') { e.preventDefault(); Story.next(); }
+      else if (e.key === ' ' && SCENES[current].key === 'story') { e.preventDefault(); Story.step(1); }
     });
 
     /* 滚轮 */
     var lastWheel = 0;
     w.addEventListener('wheel', function (e) {
+      if (dialogOpen() || e.ctrlKey) return;
       var now = Date.now();
       if (now - lastWheel < 900) return;
-      var sc = e.target.closest('.scene-inner, .term-body, .gallery-grid');
-      if (sc && sc.scrollHeight > sc.clientHeight + 4) {
-        var atTop = sc.scrollTop <= 1;
-        var atBottom = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
-        if (!(atBottom && e.deltaY > 0) && !(atTop && e.deltaY < 0)) return;
+      var sc = e.target.closest('.scene-inner, .term-body, .gallery-grid, .scene-pad, .code-body');
+      while (sc) {
+        if (sc.scrollHeight > sc.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(sc).overflowY)) {
+          if ((e.deltaY > 0 && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2) ||
+              (e.deltaY < 0 && sc.scrollTop > 1)) return;
+        }
+        sc = sc.parentElement && sc.parentElement.closest('.scene-pad, .scene-inner');
       }
       if (Math.abs(e.deltaY) < 18) return;
       lastWheel = now;
@@ -953,9 +1080,11 @@
     var swipe = null;
     w.addEventListener('touchstart', function (e) {
       swipe = null;
-      if (e.touches.length !== 1 || !e.target.closest('.scene.active .scene-pad') ||
-          e.target.closest('.lightbox')) return;
-      swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      if (e.touches.length !== 1 || switching || (w.visualViewport && w.visualViewport.scale > 1.05)) return;
+      var inGallery = !!e.target.closest('#lightbox[open]');
+      if (!inGallery && (dialogOpen() || !e.target.closest('.scene.active .scene-pad'))) return;
+      swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, scene: current,
+        album: inGallery ? Gallery : e.target.closest('.story-frame') ? Story : null };
     }, { passive: true });
 
     w.addEventListener('touchcancel', function () { swipe = null; }, { passive: true });
@@ -980,8 +1109,20 @@
       var dy = e.changedTouches[0].clientY - start.y;
       if (start.axis !== 'x') return;
       if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-      go(current + (dx < 0 ? 1 : -1));
+      if (current !== start.scene) return;
+      var delta = dx < 0 ? 1 : -1;
+      if (start.album) start.album.step(delta);
+      else go(current + delta);
     }, { passive: true });
+
+    d.addEventListener('visibilitychange', function () {
+      if (current === 4) Story.schedule();
+      var scene = current === 1 ? Tree : current === 2 ? Garden : null;
+      if (scene && !switching) {
+        if (d.hidden) scene.leave();
+        else scene.enter();
+      }
+    });
 
     /* 背景音乐 */
     var bs = $('#btnSound');
@@ -1008,7 +1149,8 @@
         };
         var firstGesture = function (e) {
           /* 点在音乐按钮上时不抢跑，交给按钮自己处理 */
-          if (e && e.target && e.target.closest && e.target.closest('#btnSound')) return;
+          if (e && e.target && e.target.closest && e.target.closest('#btnSound, .lab-return')) return;
+          if (e.type === 'keydown' && (e.key === 'Tab' || e.metaKey || e.ctrlKey || e.altKey)) return;
           if (autoPending) return;
           if (w.Bgm.playing) { stopAutoStart(); return; }
           autoPending = true;
@@ -1025,6 +1167,10 @@
     /* 全屏 */
     var bf = $('#btnFull');
     if (bf) {
+      if (!d.fullscreenEnabled || !d.documentElement.requestFullscreen) bf.hidden = true;
+      d.addEventListener('fullscreenchange', function () {
+        bf.setAttribute('aria-label', d.fullscreenElement ? '退出全屏' : '全屏');
+      });
       bf.addEventListener('click', function () {
         if (!d.fullscreenElement) {
           if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen();
@@ -1038,17 +1184,18 @@
     var glow = $('#cursorGlow');
     if (glow && w.matchMedia && w.matchMedia('(hover: hover)').matches) {
       d.body.classList.add('has-pointer');
-      var gx = 0, gy = 0, cx = 0, cy = 0, has = false;
+      var gx = 0, gy = 0, cx = 0, cy = 0, has = false, glideFrame = 0;
       w.addEventListener('mousemove', function (e) {
         gx = e.clientX; gy = e.clientY;
         if (!has) { has = true; cx = gx; cy = gy; }
+        if (!glideFrame) glideFrame = requestAnimationFrame(glide);
       });
-      (function glide() {
+      function glide() {
         cx += (gx - cx) * 0.11;
         cy += (gy - cy) * 0.11;
         glow.style.transform = 'translate(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px) translate(-50%,-50%)';
-        requestAnimationFrame(glide);
-      })();
+        glideFrame = Math.abs(gx - cx) + Math.abs(gy - cy) > 0.5 ? requestAnimationFrame(glide) : 0;
+      }
     }
 
     /* 重播终端 */
@@ -1071,23 +1218,10 @@
   /* ======================================================================
      启动
      ====================================================================== */
-  var SCENERY = ['sakura', 'flowers', 'cozy', 'firefly', 'rain', 'milkyway', 'city', 'aurora'];
-  var sceneryLoaded = false;
-  function preloadScenery() {
-    if (sceneryLoaded) return;
-    sceneryLoaded = true;
-    SCENERY.forEach(function (n) {
-      var img = new Image();
-      img.src = './assets/img/' + n + '.webp';
-    });
-  }
-
   function boot() {
     initNav();
     syncNav();
     bind();
-    if (w.CHARS && w.CHARS.preload) w.CHARS.preload();
-    preloadScenery();
 
     /* ?scene=N 或 #N 直达 */
     var q = (location.search.match(/[?&]scene=(\d+)/) || [])[1];

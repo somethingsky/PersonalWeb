@@ -74,6 +74,27 @@ const bloomFragment = `
 
 // Only lights explicitly added to this layer are sampled for Bloom.
 export const BLOOM_LAYER = 1;
+export const FOCUS_LAYER = 2;
+
+// Sample the moving world separately. The travelling cards are drawn at native
+// device resolution after this pass so even the edge lettering stays sharp.
+const depthFragment = `
+  uniform sampler2D source;
+  uniform vec2 radius;
+  uniform float focus;
+  varying vec2 screenUV;
+  void main() {
+    vec4 light = texture2D(source, screenUV) * .20;
+    for (int i=0; i<8; i++) {
+      float angle = float(i) * 2.39996;
+      vec2 offset = radius * sqrt(float(i)+.5) * vec2(cos(angle), sin(angle));
+      light += .10 * texture2D(source, screenUV + offset);
+    }
+    // Transparent additive stars must stay premultiplied after display conversion.
+    gl_FragColor = vec4(light.rgb / max(.001,light.a),light.a);
+    #include <colorspace_fragment>
+    gl_FragColor.rgb *= light.a * (1.-.17*focus);
+  }`;
 
 export function createOptics(renderer, fireworks, meteors) {
   const screenCamera = new THREE.Camera();
@@ -98,17 +119,25 @@ export function createOptics(renderer, fireworks, meteors) {
   skyPass.add(fireworks, meteors);
   const blurPass = pass(blurFragment,blurUniforms);
   const glowPass = pass(bloomFragment,glowUniforms,true);
+  const background = new THREE.WebGLRenderTarget(1,1);
+  const depth = {source:{value:background.texture}, radius:{value:new THREE.Vector2()}, focus:{value:0}};
+  const depthPass = pass(depthFragment,depth);
+  let cssWidth=1, cssHeight=1;
   renderer.autoClear = false;
 
   return {
     resize(width, height, compact) {
       skyUniforms.aspect.value = width / Math.max(1,height);
       const longest = Math.max(1,width,height);
+      cssWidth = Math.max(1,width);
+      cssHeight = Math.max(1,height);
+      const plane = Math.min(1, (compact ? 920 : 1650) / longest);
+      background.setSize(Math.max(1,Math.round(width*plane)),Math.max(1,Math.round(height*plane)));
       const scale = Math.min(compact ? .25 : .44, (compact ? 245 : 475) / longest);
       const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale));
       for (const target of [emit,blur,glow]) target.setSize(w,h);
     },
-    render(scene, camera, time, rhythm) {
+    render(scene, camera, time, rhythm, focus) {
       const mainLayers = camera.layers.mask;
       camera.layers.set(BLOOM_LAYER);
       renderer.setRenderTarget(emit);
@@ -125,13 +154,23 @@ export function createOptics(renderer, fireworks, meteors) {
       renderer.setRenderTarget(glow);
       renderer.render(blurPass,screenCamera);
 
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(focus > 0 ? background : null);
       renderer.clear();
       skyUniforms.time.value = time;
       skyUniforms.rhythm.value.set(rhythm.bass, rhythm.mids, rhythm.treble, rhythm.pulse);
       renderer.render(skyPass,screenCamera);
       renderer.render(glowPass,screenCamera);
       renderer.render(scene,camera);
+      if (focus > 0) {
+        renderer.setRenderTarget(null);
+        renderer.clear();
+        depth.focus.value = focus;
+        depth.radius.value.set(focus * 1.18/cssWidth,focus * 1.18/cssHeight);
+        renderer.render(depthPass,screenCamera);
+        camera.layers.set(FOCUS_LAYER);
+        renderer.render(scene,camera);
+        camera.layers.mask = mainLayers;
+      }
     },
   };
 }

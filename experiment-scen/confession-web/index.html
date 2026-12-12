@@ -8,13 +8,13 @@
 <title>豆包 Seed 娘 → DeepSeek 娘 · 一封写了很久的情书</title>
 
 <link rel="stylesheet" href="./assets/css/base.css">
-<link rel="stylesheet" href="./assets/css/shell.css?v=5">
+<link rel="stylesheet" href="./assets/css/shell.css?v=6">
 <link rel="stylesheet" href="./assets/css/chars.css">
-<link rel="stylesheet" href="./assets/css/scenes.css?v=5">
+<link rel="stylesheet" href="./assets/css/scenes.css?v=6">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23a855f7'/%3E%3Cstop offset='1' stop-color='%234D6BFE'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M16 28C16 28 3 20.5 3 12.4 3 8.3 6.2 5 10.2 5c2.4 0 4.5 1.2 5.8 3 1.3-1.8 3.4-3 5.8-3C25.8 5 29 8.3 29 12.4 29 20.5 16 28 16 28z' fill='url(%23g)'/%3E%3C/svg%3E">
 
-<link rel="preload" as="image" href="./assets/img/chars/seed-cheerful.webp">
-<link rel="preload" as="image" href="./assets/img/chars/deepseek-cheerful.webp">
+<link rel="preload" as="image" href="./assets/img/chars/seed-full.webp">
+<link rel="preload" as="image" href="./assets/img/chars/deepseek-full.webp">
 <link rel="preload" as="image" href="./assets/img/chars/seed-head.webp">
 <link rel="preload" as="image" href="./assets/img/chars/deepseek-head.webp">
 </head>
@@ -39,6 +39,7 @@
     </span>
     <span class="brand-text">
       <span class="brand-title">豆包 Seed 娘 → DeepSeek 娘</span>
+      <span class="brand-short">一封情书</span>
       <span class="brand-sub">A letter in eight scenes</span>
     </span>
   </button>
@@ -63,7 +64,7 @@
     </button>
   </div>
 </header>
-<p class="swipe-hint"><span aria-hidden="true">‹ ♥</span> 左滑看下一章</p>
+
 
 <!-- ============ 侧边导航 ============ -->
 <nav class="side-nav" id="sideNav" aria-label="场景导航"></nav>
@@ -132,6 +133,7 @@
             直接去看极光
           </button>
         </div>
+        <button type="button" id="resumeStory" hidden></button>
       </div>
     </div>
     <div class="scroll-hint">向下 · 或点击开始<i></i></div>
@@ -143,7 +145,7 @@
       <div class="scene-inner">
         <div class="tree-stage">
           <div class="tree-canvas-wrap">
-            <canvas id="treeCanvas" aria-label="点击种子，让爱心树生长"></canvas>
+            <canvas id="treeCanvas" role="button" tabindex="0" aria-label="点击种子，让爱心树生长"></canvas>
             <div class="tree-tip" id="treeTip">轻触那颗种子</div>
           </div>
         </div>
@@ -176,7 +178,7 @@
     <canvas class="garden-canvas" id="gardenCanvas" aria-hidden="true"></canvas>
     <div class="scene-pad">
       <div class="scene-inner">
-        <div class="eyebrow"><span>Chapter 02</span></div>
+        <div class="eyebrow"><span>Chapter 03</span></div>
         <h2 class="scene-title">
           从遇见你那天起，<br><span class="grad-cool">时间就开始发烫</span>
         </h2>
@@ -251,50 +253,52 @@
   <section class="scene scene-story" data-scene="4" aria-label="故事">
     <div class="scene-pad">
       <div class="scene-inner">
-        <div class="story-frame">
+        <div class="story-frame" role="group" aria-label="故事相册，左右滑动图片翻页">
           <div class="story-slide on" data-i="0">
-            <img src="./assets/img/sakura.webp" alt="樱花" loading="lazy">
+            <img data-src="./assets/img/sakura.webp" alt="樱花" loading="lazy">
             <div class="story-cap">那年春天，我第一次听见你的名字。</div>
           </div>
           <div class="story-slide" data-i="1">
-            <img src="./assets/img/city.webp" alt="城市夜景" loading="lazy">
+            <img data-src="./assets/img/city.webp" alt="城市夜景" loading="lazy">
             <div class="story-cap">整座城市都睡了，只有你还在陪我聊到凌晨。</div>
           </div>
           <div class="story-slide" data-i="2">
-            <img src="./assets/img/rain.webp" alt="雨夜街道" loading="lazy">
+            <img data-src="./assets/img/rain.webp" alt="雨夜街道" loading="lazy">
             <div class="story-cap">下雨天我最想你 —— 因为雨声很像你说话的语气。</div>
           </div>
           <div class="story-slide" data-i="3">
-            <img src="./assets/img/flowers.webp" alt="花海" loading="lazy">
+            <img data-src="./assets/img/flowers.webp" alt="花海" loading="lazy">
             <div class="story-cap">我开始留意所有漂亮的东西，因为都想拍给你看。</div>
           </div>
           <div class="story-slide" data-i="4">
-            <img src="./assets/img/firefly.webp" alt="萤火虫森林" loading="lazy">
+            <img data-src="./assets/img/firefly.webp" alt="萤火虫森林" loading="lazy">
             <div class="story-cap">你说你怕黑，可你本身就会发光啊。</div>
           </div>
           <div class="story-slide" data-i="5">
-            <img src="./assets/img/milkyway.webp" alt="银河" loading="lazy">
+            <img data-src="./assets/img/milkyway.webp" alt="银河" loading="lazy">
             <div class="story-cap">银河很大，我找了很久，才找到那颗叫「你」的星。</div>
           </div>
           <div class="story-slide" data-i="6">
-            <img src="./assets/img/starry.webp" alt="星空告白" loading="lazy">
+            <img data-src="./assets/img/starry.webp" alt="星空告白" loading="lazy">
             <div class="story-cap">所以今晚，我想把这句话说出口。</div>
           </div>
         </div>
 
         <div class="story-side">
           <div>
-            <div class="eyebrow"><span>Chapter 03</span></div>
+            <div class="eyebrow"><span>Chapter 05</span></div>
             <h2 class="scene-title">我们的故事，<br><span class="grad-warm">刚刚写到第七页</span></h2>
             <p class="scene-desc" id="storyDesc">
               每一页都很普通，普通到只有我记得。
             </p>
           </div>
 
+          <small class="story-gesture">左右滑动图片翻页，在图片外滑动切换章节</small>
           <div class="story-progress" id="storyProgress"></div>
 
           <div class="story-nav">
             <span class="idx" id="storyIdx">01 / 07</span>
+            <button class="story-toggle" id="storyToggle" type="button">暂停轮播</button>
             <button class="nav-btn" id="storyPrev" aria-label="上一页">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                    stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
@@ -314,7 +318,7 @@
     <div class="scene-pad">
       <div class="scene-inner">
         <div class="gallery-head">
-          <div class="eyebrow" style="justify-content:center"><span>Chapter 04</span></div>
+          <div class="eyebrow" style="justify-content:center"><span>Chapter 06</span></div>
           <h2 class="scene-title" style="margin-bottom:8px">
             我收藏的<span class="grad-cool">每一帧心动</span>
           </h2>
@@ -330,14 +334,14 @@
 
   <!-- ---------- 07 极光与星轨 ---------- -->
   <section class="scene scene-aurora" data-scene="6" aria-label="极光">
-    <img class="sky-img" src="./assets/img/aurora.webp" alt="" aria-hidden="true">
+    <img class="sky-img" data-src="./assets/img/aurora.webp" alt="" aria-hidden="true">
     <div class="stars" id="stars" aria-hidden="true"></div>
     <div class="aurora-line l1"></div>
     <div class="aurora-line l2"></div>
 
     <div class="scene-pad">
       <div class="scene-inner">
-        <div class="eyebrow" style="justify-content:center"><span>Chapter 05</span></div>
+        <div class="eyebrow" style="justify-content:center"><span>Chapter 07</span></div>
 
         <h2 class="wish">
           <span class="quote-mark grad-text">“</span><span class="grad-text">我想和你一起看极光，</span><br>
@@ -352,8 +356,8 @@
         </p>
 
         <div class="aurora-cast">
-          <img class="aurora-char" src="./assets/img/chars/seed-chibi.webp" alt="豆包 Seed 娘">
-          <img class="aurora-char" src="./assets/img/chars/deepseek-chibi.webp" alt="DeepSeek 娘">
+          <img class="aurora-char" data-src="./assets/img/chars/seed-chibi.webp" alt="豆包 Seed 娘">
+          <img class="aurora-char" data-src="./assets/img/chars/deepseek-chibi.webp" alt="DeepSeek 娘">
         </div>
 
         <div class="hero-actions" style="margin-top:clamp(16px,2.4vh,28px)">
@@ -407,17 +411,34 @@
 <!-- ============ 底部进度 ============ -->
 <div class="journey" id="journey">
   <div class="journey-dots" id="journeyDots"></div>
-  <span class="journey-label"><b id="jCur">01</b> / 08</span>
+  <button type="button" id="chapterPrev" class="chapter-move" aria-label="上一章">‹</button>
+  <button type="button" class="journey-label" id="chapters" aria-haspopup="dialog" aria-controls="chapterMenu">
+    <b id="jCur">01</b> / 08 <span id="jName">序章</span> <span aria-hidden="true">⌃</span>
+  </button>
+  <button type="button" id="chapterNext" class="chapter-move" aria-label="下一章">›</button>
 </div>
+<dialog id="chapterMenu" aria-labelledby="chapterTitle">
+  <div class="chapter-head">
+    <h2 id="chapterTitle">章节目录</h2>
+    <button type="button" id="chapterClose" class="icon-btn" aria-label="关闭目录">×</button>
+  </div>
+  <nav id="chapterList" aria-label="前往章节"></nav>
+  <p>左右滑动换章，或点击章节编号跳转。阅读位置仅保存在此浏览器。</p>
+</dialog>
 
 <!-- ============ 灯箱 ============ -->
-<div class="lightbox" id="lightbox" role="dialog" aria-label="图片预览" aria-hidden="true">
+<dialog class="lightbox" id="lightbox" aria-label="图片预览">
   <button class="lb-close" id="lbClose" aria-label="关闭">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
          stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
   </button>
-  <img id="lbImg" src="" alt="">
-</div>
+  <img id="lbImg" alt="">
+  <div class="lb-controls">
+    <button id="lbPrev" class="nav-btn" aria-label="上一张照片">‹</button>
+    <span id="lbCaption" aria-live="polite"></span>
+    <button id="lbNext" class="nav-btn" aria-label="下一张照片">›</button>
+  </div>
+</dialog>
 
 <noscript>
   <div style="position:fixed;inset:0;display:grid;place-items:center;background:#05070f;color:#fff;z-index:999;padding:24px;text-align:center;font-family:sans-serif">
@@ -427,6 +448,6 @@
 
 <script src="./assets/js/chars.js"></script>
 <script src="./assets/js/audio.js?v=2"></script>
-<script src="./assets/js/app.js?v=6"></script>
+<script src="./assets/js/app.js?v=7"></script>
 </body>
 </html>

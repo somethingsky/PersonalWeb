@@ -1,0 +1,74 @@
+.up,.heat a.up:hover {color:var(--up)}
+.down,.heat a.down:hover {color:var(--down)}
+.flat,.heat a.flat:hover {color:var(--muted)}
+.breadth,.price-head,.quotes,.chart-caption {display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;font-variant-numeric:tabular-nums}
+.breadth {font-size:.96rem;margin:16px 0 12px}
+.breadth .last {font-size:.87rem;color:var(--muted-2);margin-left:auto}
+.market-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(26px,5vw,64px)}
+.market-row {display:grid;grid-template-columns:minmax(112px,1fr) minmax(115px,2.4fr) minmax(82px,1fr);align-items:center;gap:20px;border-top:1px solid var(--line);padding:16px 0}
+.market-row:hover .market-name strong {color:var(--cyan)}
+.market-row:hover .spark {color:var(--lime)}
+.market-name strong {color:var(--text-hi);line-height:1.45}
+.market-value,.market-end time {display:block;color:var(--muted);font-size:.92rem;font-variant-numeric:tabular-nums}
+.market-end time {font-size:.83rem;color:var(--muted-2)}
+.market-end {text-align:right;font-variant-numeric:tabular-nums}
+.market-end b {font-size:1.04rem}
+.spark,.spark-empty {color:var(--cyan);width:100%;height:46px;display:block;overflow:visible}
+.spark-empty {color:var(--muted-2);font-size:.84rem;text-align:center;line-height:46px}
+.heat {display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:24px 0}
+.heat a {background:color-mix(in srgb,currentColor var(--strength),var(--panel));display:grid;gap:7px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);padding:16px 11px;border-radius:12px;font-variant-numeric:tabular-nums;text-align:center}
+.heat a:hover {transform:translateY(-3px)}
+.heat span {color:var(--text-hi);font-size:.92rem}
+.heat b {font-size:1.2rem}
+.heat small {font-size:.8rem;color:var(--muted)}
+.compare {margin-top:32px}
+.compare .chips {margin:18px 0 10px}
+.price-head {margin:10px 0 20px;gap:6px 14px}
+.price-head strong {font-size:clamp(1.65rem,3vw,2.4rem);letter-spacing:-.02em}
+.price-head b {font-size:1.15rem}
+.range-chips {margin:20px 0 18px;gap:8px}
+.range-chips .chip {border-radius:9px}
+.price-chart {width:100%;height:clamp(320px,33vw,450px);min-width:0;position:relative;overflow:hidden}
+.price-chart canvas {max-width:none}
+.quotes {min-height:35px;gap:6px 15px;align-items:center;font-size:1rem;margin-bottom:8px}
+.quotes time {color:var(--muted)}
+.legend::before {content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--series)}
+.legend {font-size:.95rem}
+.chart-caption,.gestures,.attribution {margin-top:12px;color:var(--muted);font-size:.89rem}
+.attribution {display:inline-block;font-size:.79rem;color:var(--muted-2);text-decoration:underline;text-underline-offset:3px}
+@media (max-width:970px) {
+  .market-row {gap:12px;grid-template-columns:108px minmax(80px,1fr) 76px}
+  .heat {grid-template-columns:repeat(12,minmax(0,1fr))}
+  .heat a {grid-column:span 3}
+  .heat a:nth-child(n+5) {grid-column:span 4}
+}
+@media (max-width:760px) {
+  .market-grid {grid-template-columns:1fr}
+  .market-row {grid-template-columns:96px minmax(70px,1fr) 68px;gap:9px;padding:12px 0}
+  .market-name strong,.market-end b {font-size:.96rem}
+  .market-value {font-size:.87rem}
+  .market-end time {font-size:.8rem}
+  .breadth {gap:5px 13px;font-size:.9rem}
+  .breadth .last {font-size:.82rem}
+  .heat a {grid-column:span 4;padding:12px 3px}
+  .heat a:nth-child(n+4) {grid-column:span 6}
+  .heat span {font-size:.85rem}
+  .heat small {font-size:.76rem}
+  .range-chips {display:grid;grid-template-columns:repeat(6,1fr);gap:3px;margin:18px 0 12px}
+  .range-chips .chip {font-size:.84rem;padding:9px 1px}
+  .price-chart {height:clamp(268px,39svh,375px)}
+  .chart-view {margin-inline:-7px}
+  .quotes,.chart-caption {font-size:.89rem;gap:5px 10px}
+  .legend {font-size:.88rem}
+  .chart-caption {gap:3px 12px}
+  .chart-caption span:first-child {flex-basis:100%}
+  .price-head .sub {margin-top:0}
+  .quotes time {font-size:.88rem}
+  .gestures {font-size:.82rem}
+}
+@media (max-width:365px) {
+  .market-row {grid-template-columns:88px minmax(60px,1fr) 65px;gap:6px}
+  .market-name strong,.market-end b {font-size:.88rem}
+  .range-chips .chip {font-size:.78rem}
+  .breadth .last {flex-basis:100%}
+}

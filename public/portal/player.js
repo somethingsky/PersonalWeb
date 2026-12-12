@@ -1,7 +1,5 @@
 /* Floating soundtrack player.
-   The panel docks to the edge of the viewport and slides open on hover, focus
-   or tap. Playback starts on the first interaction anywhere on the page, which
-   is the earliest moment a browser will allow audible media. */
+   Start audio only from the player controls. */
 (function () {
   const TRACKS = [
     {
@@ -84,7 +82,8 @@
     art.style.backgroundImage = track.cover ? `url("${track.cover}")` : '';
     art.classList.toggle('has-cover', Boolean(track.cover));
     for (const item of listNode.children) {
-      item.setAttribute('aria-current', String(Number(item.dataset.index) === index));
+      const button = item.querySelector('button');
+      button.setAttribute('aria-current', String(Number(button.dataset.index) === index));
     }
   }
 
@@ -153,26 +152,6 @@
         artistNode.textContent = '浏览器阻止了自动播放，点击 ▶ 开始';
       });
     }
-  }
-
-  /* Only a press that reaches the page counts as the gesture that unlocks
-     audio. Scrolls and mouse movement do not, and neither do our own buttons.
-     The boot overlay is excluded: it has its own gate, and starting playback
-     while a click is being dispatched can swallow that click. */
-  function beginFromGesture() {
-    if (started || !available) return;
-    started = true;
-    load(index, true);
-  }
-
-  function onFirstGesture(event) {
-    if (!available) return;
-    const target = event && event.target;
-    if (target && target.closest) {
-      if (target.closest('#player')) return;
-      if (target.closest('#boot')) return;
-    }
-    beginFromGesture();
   }
 
   function buildList() {
@@ -653,66 +632,6 @@
     if (event.key === 'Escape') contract();
   });
 
-  // The first press anywhere on the page unlocks audio. Capture phase so it
-  // fires before the target handles the click, and passive-friendly.
-  const kick = ['pointerdown', 'keydown', 'touchstart'];
-  function armFirstGesture() {
-    for (const type of kick) {
-      document.addEventListener(type, onFirstGesture, { capture: true, passive: true, once: false });
-    }
-  }
-  function disarmFirstGesture() {
-    for (const type of kick) {
-      document.removeEventListener(type, onFirstGesture, { capture: true });
-    }
-  }
-  armFirstGesture();
-
-  audio.addEventListener('play', () => {
-    if (!isExpanded() && !hoverOpen.matches) {
-      // Opening the panel on a phone would cover the page; flash the tab instead.
-      panel.classList.add('is-pinged');
-      window.setTimeout(() => panel.classList.remove('is-pinged'), 2600);
-    }
-    disarmFirstGesture();
-  });
-
-  verifySources().then((ok) => {
-    if (!ok) {
-      disarmFirstGesture();
-      return;
-    }
-    // The entrance may already be finished by the time the probe returns.
-    startAfterGate();
-  });
-
-  // After the entrance finishes, give the page a quiet moment before the
-  // soundtrack starts. The audio is only fetched once playback is wanted, so
-  // this also leaves the narrow link free while the site is still painting.
-  const START_DELAY = 10000;
-  let startTimer = 0;
-
-  function scheduleStart() {
-    if (started || !available || startTimer) return;
-    startTimer = window.setTimeout(() => {
-      startTimer = 0;
-      if (started || !available) return;
-      started = true;
-      load(index, true);
-      disarmFirstGesture();
-    }, START_DELAY);
-  }
-
-  function startAfterGate() {
-    if (started || !available) return;
-    if (!document.documentElement.classList.contains('ready')) return;
-    scheduleStart();
-  }
-  document.addEventListener('signal:ready', startAfterGate);
-  if (document.documentElement.classList.contains('ready')) startAfterGate();
-
-  window.addEventListener('pagehide', () => {
-    window.clearTimeout(startTimer);
-    audio.pause();
-  });
+  verifySources();
+  window.addEventListener('pagehide', () => audio.pause());
 })();

@@ -462,62 +462,98 @@
   }
 }
 
-.swipe-hint {
-  display: none;
+/* 阅读进度和目录 */
+.brand-short, .chapter-move, [hidden] { display: none !important; }
+#resumeStory {
+  align-self: center;
+  min-height: 42px;
+  padding: 8px 13px;
+  margin-top: 6px;
+  font-size: 14px;
+  color: #ded1ff;
 }
-
-@media (hover: none) and (pointer: coarse) {
-  .scene-pad {
-    touch-action: pan-y pinch-zoom;
-  }
-
-
-  .swipe-hint {
-    position: fixed;
-    top: calc(55px + var(--safe-t));
-    z-index: 52;
-    left: 50%;
-    transform: translateX(-50%);
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 11px;
-    white-space: nowrap;
-    border: 1px solid var(--border);
-    border-radius: 99px;
-    background: #141427;
-    color: #f8d5eb;
-    font-size: 11px;
-    pointer-events: none;
-  }
-
-  .swipe-hint > span {
-    color: #ff93ca;
-  }
-
-  body:has(.scene-terminal.active) .swipe-hint {
-    visibility: hidden;
-  }
+#resumeStory:hover { color: #fff; text-decoration: underline; }
+.journey { padding: 3px 12px 3px 18px; gap: 10px; background: rgba(15,18,39,.88); }
+.journey-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 0 6px;
+  font-size: 13px;
+  letter-spacing: .04em;
+  gap: 6px;
+  color: #cecbe4;
+  border-radius: 20px;
+  background: transparent;
 }
-
-@media (hover: none) and (pointer: coarse) and (prefers-reduced-motion: no-preference) {
-  .swipe-hint > span {
-    animation: heart-nudge 1s ease-in-out 3;
-  }
+.journey-label:hover { background-color: #ffffff0d; }
+#jName { color: #f7f2ff; margin-inline: 5px; }
+#chapterMenu {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  color: var(--text-1);
+  border: 1px solid #ffffff26;
+  background: radial-gradient(ellipse at top left, #29224b, #101326 70%);
+  border-radius: 23px;
+  padding: clamp(15px, 5vw, 26px);
+  width: min(400px, 92vw);
+  max-height: 86dvh;
+  overscroll-behavior: contain;
+  box-shadow: 0 22px 90px -20px #040512;
 }
-
-@keyframes heart-nudge {
-  50% { transform: translateX(-5px) scale(1.12); }
+#chapterMenu::backdrop { background: #040517a8; backdrop-filter: blur(8px); }
+.chapter-head { display: flex; align-items: center; justify-content: space-between; }
+.chapter-head h2 { margin: 0; font-size: 21px; }
+.chapter-head .icon-btn { font-size: 22px; }
+#chapterList { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 20px 0 14px; }
+#chapterList button {
+  padding: 14px clamp(6px, 2vw, 14px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #f0eaff08;
+  line-height: 1.5;
+  color: #deddf3;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
 }
-
+#chapterList button.on { border-color: #fcb4dcba; color: #fff; background: #f49fde23; }
+#chapterList button:hover { background: #f0eaff20; }
+#chapterMenu p { color: #c3c4da; font-size: 13px; line-height: 1.65; margin: 0; }
+.scene:not(.active) *, .scene:not(.active) *::before, .scene:not(.active) *::after { animation-play-state: paused !important; }
+:focus-visible { outline: 2px solid #86f2e9; outline-offset: 3px; }
+@media (max-width: 560px) {
+  .topbar { padding: calc(10px + var(--safe-t)) 12px 8px; gap: 6px; }
+  .brand { padding: 5px 10px 5px 6px; gap: 6px; }
+  .brand-title { display: none; }
+  .brand-short { display: inline !important; color: #fff; letter-spacing: .03em; font-size: 13px; white-space: nowrap; }
+  .lab-return { font-size: 12px; min-height: 40px; }
+  .icon-btn { width: 40px; height: 40px; }
+}
+@media (max-width: 355px) {
+  .brand-text { display: none; }
+  .brand { padding: 6px 8px; }
+}
 @media (max-width: 900px), (hover: none) and (pointer: coarse) {
-  html, body, .scenes, .scene {
-    overflow: clip;
-    overscroll-behavior: none;
-  }
-
+  html, body, .scenes, .scene { overflow: clip; overscroll-behavior: none; }
+  .scene-pad { touch-action: pan-y pinch-zoom; }
+  .journey-dots, .side-nav { display: none; }
   .journey {
-    display: none;
+    bottom: calc(10px + var(--safe-b));
+    padding: 2px;
+    gap: 2px;
+    box-shadow: 0 5px 24px #07091955;
   }
+  .journey-label { font-size: 14px; min-height: 44px; }
+  .chapter-move {
+    display: grid !important;
+    place-items: center;
+    color: var(--text-1);
+    border-radius: 50%;
+    font: 24px/1 var(--font-body, sans-serif);
+    width: 44px;
+    height: 44px;
+  }
+  .chapter-move:disabled { opacity: .24; cursor: default; }
 }

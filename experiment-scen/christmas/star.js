@@ -69,6 +69,9 @@ export function createStar(texture) {
     blending:THREE.AdditiveBlending,
   }));
   model.add(wave);
+  const flare = new THREE.Sprite(wave.material.clone());
+  flare.material.color.set(0xffefc5);
+  model.add(flare);
   model.position.y = 8.68;
   model.rotation.order = 'YXZ';
   let phase = 0, facing = 0, rest = 0, wasTurning = false;
@@ -93,6 +96,10 @@ export function createStar(texture) {
       wave.visible = bloom > 0 && bloom < 1;
       wave.scale.setScalar(1.7 + 4.1 * (1 - (1-bloom)**2));
       wave.material.opacity = .31 * Math.sin(Math.PI * bloom) * (1-bloom);
+      const gleam = THREE.MathUtils.clamp((relightAge - .60)/1.4,0,1);
+      flare.visible = gleam > 0 && gleam < 1;
+      flare.scale.set(3.1 + 3.9 * gleam,.15 + .10 * gleam,1);
+      flare.material.opacity = .40 * Math.sin(Math.PI * gleam)**2;
       const beat = THREE.MathUtils.smoothstep(musicPulse, .07, .37);
       halo.scale.setScalar(1.62 + .26 * settled + flash * .72 + relight * .68 + beat * 1.06);
       halo.material.opacity = Math.min(.83, .16 + .15 * settled + .027 * Math.sin(time * 1.5) + relight * .21 + beat * .37);

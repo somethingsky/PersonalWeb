@@ -48,7 +48,14 @@ function makeGround(tree, texture) {
     if (radius===3.65) ring.layers.enable(BLOOM_LAYER);
     rings.push({ring,opacity});
   }
-  return {light,rings};
+  const ripple = new THREE.Mesh(new THREE.RingGeometry(.988,1,128),new THREE.MeshBasicMaterial({
+    color:0xffde9e, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  }));
+  ripple.rotation.x = -Math.PI/2;
+  ripple.position.y = .03;
+  ripple.layers.enable(BLOOM_LAYER);
+  tree.add(ripple);
+  return {light,rings,ripple};
 }
 
 function wrappingPaper() {
@@ -256,13 +263,10 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
       displacement.lerp(goal, blend);
       if (item.shine > 0) {
         item.shine = canTouch ? Math.max(0, item.shine - 2.3 * delta) : 0;
+        if (item.lid) continue; // Gift highlights also account for the closest coil below.
         tint.copy(item.color).lerp(pearl, item.shine * item.shine * .57);
         item.mesh.setColorAt(item.index, tint);
         item.mesh.instanceColor.needsUpdate = true;
-        if (item.lid) {
-          item.lid.setColorAt(item.index, tint.multiplyScalar(1.25));
-          item.lid.instanceColor.needsUpdate = true;
-        }
       }
     }
   }
@@ -273,6 +277,22 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
   const lidOffset = new THREE.Matrix4().makeTranslation(0,.43,0).scale(new THREE.Vector3(1.055,.13,1.055));
   const ribbonScaleA = new THREE.Vector3(.17, 1.025, 1.025);
   const ribbonScaleB = new THREE.Vector3(1.025, 1.025, .17);
+  const frost = new THREE.Color(0x9bdeff);
+  function shadeParcel(item, position, progress) {
+    // Invert the helix to find the nearest turn without scanning the tube.
+    const turns = 6.5;
+    const angle = (Math.atan2(position.z, position.x) + garland.rotation.y) / tau;
+    const loop = Math.round((position.y - baseY) / treeHeight * turns - angle);
+    const h = THREE.MathUtils.clamp((angle + loop) / turns, 0, 1);
+    const radius = (radiusAt(h) + .19) * garland.scale.x;
+    const dy = position.y - baseY - h * treeHeight;
+    const dr = Math.hypot(position.x,position.z) - radius;
+    const spill = Math.exp(-1.45*(dy*dy + dr*dr)) * (.55 + .45*progress);
+    tint.copy(item.color).multiplyScalar(1 + spill*.40).lerp(frost,spill*.16)
+      .lerp(pearl,item.shine * item.shine * .57);
+    item.mesh.setColorAt(item.index, tint);
+    item.lid.setColorAt(item.index, tint.multiplyScalar(1.25));
+  }
   function drawGifts(time, amount, cards) {
     for (let index = 0; index < gifts.count; index++) {
       const phase = index * goldenAngle;
@@ -292,6 +312,7 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
       const offset = giftMotion[index].displacement;
       transform.position.set(x, height*.5 + .025 + lift, z).addScaledVector(offset, progress);
       if (progress > 0) avoid(transform.position, size, cards);
+      shadeParcel(giftMotion[index], transform.position, progress);
       const spin = time*(.23+index%8*.071) + .18*Math.sin(time*.77+phase);
       transform.rotation.set(progress * (Math.sin(spin+phase)*1.8 + offset.z * .5),
         phase + progress * (direction * Math.sin(spin*.84)*2.9 + offset.x * .58),
@@ -317,6 +338,7 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
       gifts.reflections.setMatrixAt(index, transform.matrix);
     }
     for(const mesh of [gifts.body,gifts.lids,gifts.bows,gifts.ribbons,gifts.reflections]) mesh.instanceMatrix.needsUpdate=true;
+    gifts.body.instanceColor.needsUpdate = gifts.lids.instanceColor.needsUpdate = true;
     gifts.reflections.material.opacity = .62 * (1 - amount);
   }
 
@@ -337,7 +359,7 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
       ornament.goal.copy(direction).multiplyScalar(ornament.reach * strength);
       ornament.shine = Math.min(1, strength);
     },
-    draw(time, amount, flash, relight, settled, delta, canTouch, camera, cards, top) {
+    draw(time, amount, flash, relight, settled, delta, canTouch, camera, cards, top, relightAge) {
       prepareSightlines(camera, top);
       settleTouches(delta, canTouch);
       garland.rotation.y = amount * (.39 + .20 * Math.sin(time * .38));
@@ -347,6 +369,10 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
       garlandMirror.scale.x = garlandMirror.scale.z = garland.scale.x;
       garlandMirror.material.opacity=.046+.038*settled+relight*.045;
       ground.light.material.opacity = Math.min(.95,.40 + .27*settled + flash*.51+relight*.42);
+      const ringTime = THREE.MathUtils.clamp((relightAge-.14)/1.62,0,1);
+      ground.ripple.visible = ringTime > 0 && ringTime < 1;
+      ground.ripple.scale.setScalar(2.9 + 3.6 * (1 - (1-ringTime)**2));
+      ground.ripple.material.opacity = .72*Math.sin(Math.PI*ringTime)*(1-ringTime)**1.4;
       ground.rings.forEach(({ring,opacity},index)=>{
         ring.material.opacity = opacity*(.49+.51*settled)+relight*(.34-index*.037);
       });

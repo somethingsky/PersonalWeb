@@ -70,3 +70,18 @@ button:focus-visible,a:focus-visible{outline:2px solid #ffe1a6;outline-offset:3p
   .winter[data-touch] .rail button,.winter[data-touch] #music{transition:none}
   .winter[data-touch] .rail button:active,.winter[data-touch] #music:active{transform:none}
 }
+
+.landscape { transition: filter .48s ease; }
+.winter[data-viewing] .landscape { filter: blur(1.7px) brightness(.83); }
+.intro h1, .intro p { transition: opacity .42s; }
+.winter[data-viewing] .intro :is(h1,p) { opacity: .48; }
+@media (max-width: 650px) {
+  .winter[data-viewing] .intro :is(h1,p) { opacity: .12; }
+  .winter[data-viewing] .rail { top: auto; right: auto; left: 50%; bottom: calc(74px + env(safe-area-inset-bottom)); grid-auto-flow: column; gap: 12px; transform: translateX(-50%); }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .winter[data-viewing] .rail { top: 50%; left: auto; right: 9px; bottom: auto; grid-auto-flow: row; gap: 6px; transform: translateY(-50%); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .landscape, .intro h1, .intro p { transition: none; }
+}

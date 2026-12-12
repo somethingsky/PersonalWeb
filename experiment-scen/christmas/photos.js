@@ -1,6 +1,8 @@
 import * as THREE from '/vendor/three/three.module.min.js';
+import {FOCUS_LAYER} from './optics.js';
 
 const upstream = 'https://raw.githubusercontent.com/lXiaoSel1/AI-Buddy/5a3d8275e0eaa41991b4cae76e412ac8542d599d/assets/';
+const mirror = 'https://cdn.jsdelivr.net/gh/lXiaoSel1/AI-Buddy@5a3d8275e0eaa41991b4cae76e412ac8542d599d/assets/';
 const cardWidth = 448;
 const cardHeight = 592;
 const imageBox = {x:13, y:13, width:422, height:515};
@@ -12,6 +14,46 @@ const characters = [
   ['Kimi', 'kimi', '#806bd5'],
   ['Qwen', 'qwen', '#b782ef'],
 ];
+
+// Only cache a successfully drawn, origin-clean panel at its full resolution.
+// No external script, visitor image upload or public copy of the source files.
+async function loadPanel(id, canvas, context, texture, paint) {
+  const key = new URL('./panels/5a3d827-v1/' + id, location.href).href;
+  let cache;
+  try {
+    cache = await caches.open('winter-panels-v1');
+    const saved = await cache.match(key);
+    if (saved) {
+      const panel = await createImageBitmap(await saved.blob());
+      context.drawImage(panel, 0, 0, cardWidth, cardHeight);
+      panel.close();
+      texture.needsUpdate = true;
+      return;
+    }
+  } catch { /* Private browsing or a full cache must not block the gallery. */ }
+  const path = 'card-games/p/' + id + '.webp';
+  for (const source of [upstream + path, mirror + path, upstream + 'theme/' + id + '/portrait.webp']) {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.referrerPolicy = 'no-referrer';
+    image.decoding = 'async';
+    const ok = await new Promise(resolve => {
+      const timeout = setTimeout(() => { image.removeAttribute('src'); resolve(false); }, 7500);
+      image.onload = image.onerror = () => {
+        clearTimeout(timeout);
+        resolve(image.naturalWidth > 0 && image.naturalHeight > 0);
+      };
+      image.src = source;
+    });
+    if (!ok) continue;
+    paint(image);
+    if (cache) canvas.toBlob(blob => {
+      if (blob) cache.put(key, new Response(blob)).catch(() => {});
+    });
+    return;
+  }
+  paint(null, '星光暂未抵达');
+}
 
 function makePhoto([name, id, accent], geometry, edge, auraTexture, anisotropy) {
   const canvas = document.createElement('canvas');
@@ -38,9 +80,11 @@ function makePhoto([name, id, accent], geometry, edge, auraTexture, anisotropy) 
       context.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
     } else {
       context.fillStyle = '#f3f6ff';
-      context.font = '25px system-ui';
       context.textAlign = 'center';
-      context.fillText(label, cardWidth / 2, 245);
+      context.font = '110px Georgia';
+      context.fillText('✧', cardWidth / 2, 250);
+      context.font = '25px system-ui';
+      context.fillText(label, cardWidth / 2, 334);
     }
     context.textAlign = 'center';
     context.fillStyle = '#1a2940';
@@ -49,15 +93,7 @@ function makePhoto([name, id, accent], geometry, edge, auraTexture, anisotropy) 
     texture.needsUpdate = true;
   }
   paint(null, '正在加载');
-  const image = new Image();
-  image.crossOrigin = 'anonymous';
-  image.referrerPolicy = 'no-referrer';
-  image.onload = () => paint(image);
-  image.onerror = () => {
-    image.onerror = () => paint(null, '暂时无法读取立绘');
-    image.src = upstream + 'theme/' + id + '/portrait.webp';
-  };
-  image.src = upstream + 'card-games/p/' + id + '.webp';
+  loadPanel(id, canvas, context, texture, paint).catch(() => paint(null, '星光暂未抵达'));
   const frame = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({map:texture, side:THREE.DoubleSide}));
   const backing = new THREE.Mesh(edge, new THREE.MeshStandardMaterial({color:0xd4aa76,roughness:.46,metalness:.26}));
   backing.position.z = -.036;
@@ -100,11 +136,21 @@ export function createPhotos(scene, anisotropy) {
   const tilt = new THREE.Euler();
   let slideX = 0, slideY = 0, slideGoalX = 0, slideGoalY = 0;
   let magnification = 1, zoomGoal = 1;
-  let lastSelected=-1;
+  let lastSelected=-1, focus=0;
+  let glideX = 0, glideY = 0, zoomVelocity = 0;
+  // Exact critically damped spring, stable even on a delayed mobile frame.
+  function velocity(x, target, speed, rate, dt) {
+    return (speed - rate * (speed + rate * (x-target)) * dt) * Math.exp(-rate * dt);
+  }
+  function position(x, target, speed, rate, dt) {
+    const error = x-target;
+    return target + (error + (speed + rate * error) * dt) * Math.exp(-rate * dt);
+  }
   return {
     count:frames.length,
     sightlines,
     name:index=>frames[index].name,
+    get focus() { return focus; },
     get zoom() { return zoomGoal; },
     setZoom(value) { zoomGoal = THREE.MathUtils.clamp(value, 1, 1.40); },
     slide(x, y) {
@@ -121,10 +167,22 @@ export function createPhotos(scene, anisotropy) {
       if (selected !== lastSelected) {
         slideX = slideY = slideGoalX = slideGoalY = 0;
         magnification = zoomGoal = 1;
+        glideX = glideY = zoomVelocity = 0;
       }
-      slideX = reduced ? 0 : THREE.MathUtils.damp(slideX, slideGoalX, 23, delta);
-      slideY = reduced ? 0 : THREE.MathUtils.damp(slideY, slideGoalY, 23, delta);
-      magnification = reduced ? zoomGoal : THREE.MathUtils.damp(magnification, zoomGoal, 18, delta);
+      const rate = slideGoalX || slideGoalY ? 38 : 17;
+      const vx = velocity(slideX,slideGoalX,glideX,rate,delta);
+      const vy = velocity(slideY,slideGoalY,glideY,rate,delta);
+      const vz = velocity(magnification,zoomGoal,zoomVelocity,25,delta);
+      slideX = reduced ? 0 : position(slideX,slideGoalX,glideX,rate,delta);
+      slideY = reduced ? 0 : position(slideY,slideGoalY,glideY,rate,delta);
+      magnification = reduced ? zoomGoal : position(magnification,zoomGoal,zoomVelocity,25,delta);
+      glideX = vx;
+      glideY = vy;
+      zoomVelocity = vz;
+      const goal = selected >= 0 ? 1 : 0;
+      focus = reduced ? goal : THREE.MathUtils.damp(focus, goal, selected >= 0 ? 3.1 : 4.6, delta);
+      if (Math.abs(focus - goal) < .012) focus = goal;
+      if (goal && !focus) focus = .001;
       const narrow = camera.aspect < .85;
       // Offset neighbours in both axes. Scale the orbit in the camera plane before
       // applying depth so the back and front arcs cannot collapse into one column.
@@ -172,7 +230,8 @@ export function createPhotos(scene, anisotropy) {
         roll.setFromEuler(tilt);
         rotation.copy(camera.quaternion).multiply(roll);
         const destination = focused ? near : orbit;
-        const scale = focused ? largeScale : perspective * Math.min(
+        const restingScale = (narrow ? .80 : .84) + (narrow ? .20 : .16) * expanded;
+        const scale = focused ? largeScale : perspective * restingScale * Math.min(
           (.65 + expanded*.13 + photo.hover*.14)*(1+.10*depthPhase), maxRadius * .235);
         const moving = Math.max(0,delta-photo.delay);
         photo.delay = Math.max(0,photo.delay-delta);
@@ -188,7 +247,15 @@ export function createPhotos(scene, anisotropy) {
             .addScaledVector(first,3*rest*rest*t).addScaledVector(second,3*rest*t*t).addScaledVector(destination,t**3);
         } else frame.position.copy(destination);
         frame.quaternion.copy(photo.fromRotation).slerp(rotation,t);
+        const sway = reduced ? 0 : Math.sin(Math.PI*t) * (1-t) * photo.flightSide;
+        if (sway) frame.rotateZ(sway * (focused ? -.26 : .21));
         frame.scale.setScalar(THREE.MathUtils.lerp(photo.fromScale,scale,t));
+        const foreground = focused || (photo.fromScale > 0 && t < 1);
+        const layer = foreground ? FOCUS_LAYER : 0;
+        frame.layers.set(layer);
+        for (const part of frame.children) part.layers.set(layer);
+        const highlightLevel = THREE.MathUtils.clamp(.74 + expanded*.26 + photo.hover*.22,0,1);
+        frame.material.color.setScalar(THREE.MathUtils.lerp(highlightLevel,1,focused ? t : rest));
         photo.aura.material.opacity = photo.hover*.66+(focused?t*.46:rest*.3);
         frame.updateMatrixWorld();
         const view = sightlines[index];

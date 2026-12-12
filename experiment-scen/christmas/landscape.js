@@ -44,63 +44,49 @@ export function landscape(canvas) {
     }
   }
 
+  // Break a snow cap into overlapping, wind-carved spurs, then cut finer
+  // gullies into each face. Only the cached mountain plate pays this cost.
   function paintPeak([x, y], [left, ly], [right, ry], layer, index) {
-    const drop = height * (.108 + .022 * (index % 4));
-    const snow = terrain.createLinearGradient(x, y, x, y + drop);
-    snow.addColorStop(0, layer.snow);
-    snow.addColorStop(1, layer.snow + '00');
-    const leftRun = (x - left) * .75;
-    const rightRun = (right - x) * .77;
-    const centralRidge = x + rightRun * .13;
-    terrain.fillStyle = snow;
-    terrain.beginPath();
-    terrain.moveTo(x, y);
-    terrain.lineTo(x - leftRun, y + (ly - y) * .75);
-    terrain.lineTo(x - leftRun * .27, y + drop * .46);
-    terrain.lineTo(x - leftRun * .39, y + drop * .83);
-    terrain.lineTo(centralRidge, y + drop * .51);
-    terrain.lineTo(x + rightRun * .16, y + drop * .25);
-    terrain.closePath();
-    terrain.fill();
-
-    const shadow = terrain.createLinearGradient(x, y, x + rightRun * .43, y + drop);
-    shadow.addColorStop(0, layer.shade);
-    shadow.addColorStop(1, layer.shade + '00');
-    terrain.fillStyle = shadow;
-    terrain.beginPath();
-    terrain.moveTo(x, y);
-    terrain.lineTo(x + rightRun, y + (ry - y) * .77);
-    terrain.lineTo(x + rightRun * .54, y + drop * .57);
-    terrain.lineTo(x + rightRun * .63, y + drop * .98);
-    terrain.lineTo(centralRidge, y + drop * .51);
-    terrain.lineTo(x + rightRun * .16, y + drop * .25);
-    terrain.fill();
-
-    terrain.strokeStyle = layer.snow + '38';
-    terrain.lineWidth = .8;
-    for (let seam = 1; seam <= 3; seam++) {
-      terrain.beginPath();
-      terrain.moveTo(x - leftRun * .13 * seam, y + (ly - y) * .10 * seam);
-      terrain.lineTo(x - leftRun * .23 * seam, y + drop * (.34 + .07 * seam));
-      terrain.lineTo(x - leftRun * (.11 + .17 * seam), y + drop * (.77 + .04 * seam));
-      terrain.stroke();
+    const drop = height * (.098 + .014 * (index % 4));
+    const prevailingWind = Math.min(x-left,right-x) * (.14 + random()*.14);
+    const gradient = terrain.createLinearGradient(x,y,x,y+drop*1.25);
+    gradient.addColorStop(0, layer.snow);
+    gradient.addColorStop(.33, layer.snow+'92');
+    gradient.addColorStop(1, layer.snow+'00');
+    const shadow = terrain.createLinearGradient(x,y,x,y+drop);
+    shadow.addColorStop(0,layer.shade+'bb');
+    shadow.addColorStop(1,layer.base+'00');
+    for (const sign of [1,-1]) {
+      const run = sign===1 ? right-x : x-left;
+      const rise = sign===1 ? ry-y : ly-y;
+      const segments = Math.round(Math.min(79,Math.max(26,run*.52)));
+      for (let i=segments;i>=0;i--) {
+        const u = i/segments;
+        const side = run * u;
+        const startX = x + sign * side;
+        const startY = y + u*rise - .012*height;
+        const len = drop * (.78+random()*.50) * (1-.52*u);
+        const flow = sign*run*(.14+.38*u) + prevailingWind;
+        const reach = (run/segments) * (1.25+random()*2.2);
+        const band = Math.sin(23*u+index) + Math.sin(8*u+index*1.7);
+        const lit = (sign===-1 ? .63 : .31) + band * .19;
+        const isSnow = random() < lit;
+        terrain.fillStyle = isSnow ? gradient : shadow;
+        terrain.globalAlpha = (.32+random()*.53) * (1-u*.70);
+        terrain.beginPath();
+        terrain.moveTo(startX,startY);
+        for (let step=1; step<=8; step++) {
+          const t=step/8;
+          const bend = Math.sin(t*8+index+u*5) * .068 * run;
+          terrain.lineTo(startX + t*flow + bend*t + (random()-.5)*reach,startY+len*t);
+        }
+        terrain.lineTo(startX + flow*.45 + sign*reach*.9,startY+len*.44);
+        terrain.lineTo(startX + sign*reach,startY);
+        terrain.closePath();
+        terrain.fill();
+      }
     }
-    // Narrow, irregular snow gullies break up each broad facet. They are cached with the ridge.
-    for (let seam=1; seam<=13; seam++) {
-      const sign = seam%3 === 0 ? 1 : -1;
-      const run = sign > 0 ? rightRun : leftRun;
-      const u = (seam*.618)%1;
-      const end = .47+.47*Math.sin(seam*7.47+index)**2;
-      const startX = x + sign*run*u*.45;
-      const startY = y + ((sign>0 ? ry:ly)-y)*u*.43;
-      terrain.fillStyle = seam%3 === 0 ? layer.shade+'44' : layer.snow+'28';
-      terrain.beginPath();
-      terrain.moveTo(startX,startY);
-      terrain.lineTo(startX+sign*run*.14,startY+drop*end*.36);
-      terrain.lineTo(startX+sign*run*(.18+.3*u),startY+drop*end);
-      terrain.lineTo(startX+sign*run*.08,startY+drop*end*.33);
-      terrain.fill();
-    }
+    terrain.globalAlpha = 1;
   }
 
   function paintRidge(layer, layerIndex) {
@@ -125,15 +111,18 @@ export function landscape(canvas) {
       lastX = x;
       lastY = y;
     }
+    function crag(px,py,x,y,roughness,depth) {
+      if (x-px < 2 || depth > 7) { edgeTo(x,y); return; }
+      const f = .38 + random()*.24;
+      const mx = px + (x-px)*f;
+      const my = py + (y-py)*f + (random()-.5)*roughness;
+      crag(px,py,mx,my,roughness*.61,depth+1);
+      crag(mx,my,x,y,roughness*.61,depth+1);
+    }
     for (let index = 1; index < profile.length; index++) {
       const [x, y] = profile[index];
-      const [px, py] = profile[index - 1];
-      for (let step = 1; step < 7; step++) {
-        const mix = step / 7;
-        const nudge = (random() - .5) * height * .012 * Math.sin(mix * Math.PI);
-        edgeTo(px + (x - px) * mix, py + (y - py) * mix + nudge);
-      }
-      edgeTo(x, y);
+      const [px, py] = profile[index-1];
+      crag(px,py,x,y,Math.min(height*.027, (x-px)*.29),0);
     }
     const silhouette = new Path2D(trace);
     silhouette.lineTo(left + span, height);
@@ -171,7 +160,7 @@ export function landscape(canvas) {
       terrain.fillStyle = fog;
       terrain.fillRect(0,y-height*.125,width,height*.205);
     }
-    if (layerIndex > 0) contours.push({trace, silhouette});
+    contours.push({trace, silhouette});
   }
 
   function resize() {
@@ -192,13 +181,14 @@ export function landscape(canvas) {
   }
 
   function paintMist(time, rhythm) {
-    for (let index = 0; index < 5; index++) {
-      const x = width * (.08 + index * .21 + Math.sin(time * .11 + index) * .080);
+    for (let index = 0; index < 8; index++) {
+      const x = width * (.01 + index * .145 + Math.sin(time * (.058+.009*index) + index) * .128);
       const depth = height * (.664 + index % 2 * .090 + Math.sin(index+time*.17)*.014 - rhythm.mids * .014);
       const reach = Math.max(width * .24, height * .24);
       context.save();
       context.translate(x, depth);
-      context.scale(1, .14 + rhythm.bass * .039);
+      context.rotate(.034*Math.sin(index*3+time*.073));
+      context.scale(1, .095 + (index%3)*.026 + rhythm.bass * .022);
       const mist = context.createRadialGradient(0, 0, 0, 0, 0, reach);
       mist.addColorStop(0, `rgba(91,166,221,${.17 + rhythm.bass * .16 + rhythm.pulse * .10})`);
       mist.addColorStop(.55, 'rgba(57,114,161,.12)');
@@ -210,11 +200,20 @@ export function landscape(canvas) {
   }
 
   function paintIce(time, rhythm) {
-    const glow = rhythm.bass * .45 + rhythm.mids * .16 + rhythm.pulse * .62;
-    if (glow < .012) return;
+    const glow = .095 + rhythm.bass * .23 + rhythm.mids * .12 + rhythm.pulse * .29;
     const range = width * (.14 + rhythm.bass * .26);
     for (const [index, {trace, silhouette}] of contours.entries()) {
-      const center = width * (.5 + Math.sin(time * .64 + index * 2.2) * .37);
+      const center = width * (.5 + Math.sin(time * .116 + index * 2.2) * .42);
+      // A much wider, softer reflection of the moving auroral curtain.
+      context.save();
+      context.clip(silhouette);
+      const tint = context.createRadialGradient(center,height*.59,0,center,height*.59,height*.21);
+      tint.addColorStop(0, 'rgba(66,221,210,'+ glow*.74 +')');
+      tint.addColorStop(.6, 'rgba(77,130,246,'+ glow*.28 +')');
+      tint.addColorStop(1, 'rgba(61,85,228,0)');
+      context.fillStyle = tint;
+      context.fillRect(0,height*.46,width,height*.34);
+      context.restore();
       const beam = context.createLinearGradient(center - range, 0, center + range, 0);
       beam.addColorStop(0, 'rgba(101,200,255,0)');
       beam.addColorStop(.32, `rgba(69,171,255,${glow * .59})`);
@@ -232,6 +231,7 @@ export function landscape(canvas) {
       context.lineWidth = 1.05 + rhythm.treble * .75;
       context.stroke(trace);
     }
+    if (!rhythm.playing) return;
     for (const [x, y, offset, drift] of ice) {
       const age = (time * .24 + offset) % 1;
       const sx = x + drift * age;
@@ -243,7 +243,7 @@ export function landscape(canvas) {
     }
   }
 
-  function paintFirelight(bursts) {
+  function paintFirelight(bursts, time) {
     for (const {center, light, reflection} of bursts) {
       if (light < .012) continue;
       const x = center.x * width, y = (1 - center.y) * height;
@@ -276,6 +276,15 @@ export function landscape(canvas) {
       reflectionLight.addColorStop(1,`rgba(${reflection},0)`);
       context.fillStyle = reflectionLight;
       context.fillRect(-reach,-reach,reach*2,reach*2);
+      // A broken, foreshortened trail on the snow underneath the moving burst.
+      context.fillStyle = 'rgb(' + reflection + ')';
+      for (let line=0;line<15;line++) {
+        const v = line/15;
+        const drift = Math.sin(line*23.7 + time*.93);
+        const span = reach*(.05+.15*Math.cos(line*91.3)**2)*(1-.63*v);
+        context.globalAlpha = light*(.30-.2*v);
+        context.fillRect(drift*reach*.15-span*.5, reach*(v*1.34-.19), span, 1.8+v*3);
+      }
       context.restore();
     }
   }
@@ -302,7 +311,7 @@ export function landscape(canvas) {
     }
     paintMist(time, rhythm);
     paintIce(time, rhythm);
-    if (bursts) paintFirelight(bursts);
+    if (bursts) paintFirelight(bursts,time);
     if (flash > .001) {
       context.save();
       context.translate(width * .5, height * .80);

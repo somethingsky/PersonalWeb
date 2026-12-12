@@ -166,7 +166,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     for(const points of fields) points.material.uniforms.time.value=time;
     const flow=THREE.MathUtils.smoothstep(amount,0,1);
     const fullyOpen = target === 1 && amount === 1;
-    const canTouch = fullyOpen && !reduced.matches;
+    const canTouch = fullyOpen && selected < 0 && !reduced.matches;
     tree.rotation.y=yaw;
     star.draw(time, settled, flash, relight, yaw, rhythm.playing ? rhythm.pulse : 0,
       delta, turning && !gathering, reduced.matches ? 4 : relightAge);
@@ -180,7 +180,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     gestures.advance(delta);
     meteors.update(delta, camera.aspect, renderer.getPixelRatio(), reduced.matches);
     photos.draw(camera, time, yaw, flow, selected, pressedPhoto >= 0 ? pressedPhoto : hovering, delta, reduced.matches);
-    decorations.draw(time, flow, flash, relight, settled, delta, canTouch, camera, photos.sightlines, star.model.position);
+    decorations.draw(time, flow, flash, relight, settled, delta, canTouch, camera, photos.sightlines, star.model.position, reduced.matches ? 4 : relightAge);
     decorations.drawSpectrum(time, delta, rhythm, fullyOpen);
     const hadFireworks = fireworks.group.visible;
     fireworks.update(delta, fullyOpen, rhythm, selected >= 0);
@@ -191,7 +191,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
       backdrop.draw(time, flash, true, rhythm, fireworks.group.visible ? fireworks.bursts : null);
       backdropTime=stamp;
     }
-    optics.render(scene, camera, time, rhythm);
+    optics.render(scene, camera, time, rhythm, photos.focus);
     updateHover(stamp, canTouch);
     frameRequest=requestAnimationFrame(draw);
   }
@@ -291,6 +291,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
       mouseTravel.set(0, 0);
       const rect = stage.getBoundingClientRect();
       if (nearStar(contact,rect)) return {mode:'orbit', rect, star:true, hit:{nearTree:true}};
+      if (selected >= 0) return {mode: 'photo', rect, hit: targetAt(contact, rect), index: selected, axis: ''};
       if (!contact.touch) return {mode: 'orbit', rect};
       mouseInside = false;
       hovering = -1;
@@ -298,7 +299,6 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
       stage.removeAttribute('data-action');
       const hit = targetAt(contact, rect);
       pressedPhoto = hit.index ?? -1;
-      if (selected >= 0) return {mode: 'photo', rect, hit, index: selected, axis: ''};
       if (canBrush() && hit.index === undefined) {
         const {x,y,radius} = contact;
         const ornament = hit.ornament ?? decorations.nearStroke(camera, rect, x, y, x, y, radius);
@@ -370,7 +370,10 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   });
   stage.addEventListener('wheel',event=>{
     event.preventDefault();
-    updateZoom(Math.exp(-event.deltaY*.001));
+    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewHeight : 1;
+    const factor = Math.exp(-event.deltaY * units * .0013);
+    if (selected >= 0) photos.setZoom(photos.zoom * factor);
+    else updateZoom(factor);
   },{passive:false});
   function syncVisibility() {
     if (frameRequest) cancelAnimationFrame(frameRequest);
@@ -384,6 +387,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   return {
     photoCount:photos.count,
     photoName:photos.name,
+    zoomPhoto(factor) { if (selected >= 0) photos.setZoom(photos.zoom * factor); },
     rotate(horizontal, vertical) {
       if (autoRotate()) return;
       spin = 0;
