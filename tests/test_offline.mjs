@@ -45,6 +45,11 @@ test('offline shell and public snapshots are recoverable without mixing other ca
   await w.dispatch('activate');
   assert.deepEqual(w.removed,['signal-portal-old']);
   assert.ok(w.data.has('/'));
+  for (const url of ['/player.js','/player.css','/signal.svg','/icon-192.png','/icon-512.png','/icon-maskable.png']) assert.ok(w.data.has(url));
+  for (const file of ['lighting-moment','something-just-like-this','sinos-de-natal']) {
+    assert.equal(w.data.has('/audio/'+file+'.mp3'),false);
+    assert.equal(await w.get('/audio/'+file+'.mp3',{method:'HEAD'}),undefined);
+  }
   assert.ok(w.data.has('/vendor/lightweight-charts.js'));
   assert.equal(await w.get('/api/search?q=query'),undefined);
   assert.equal(await w.get('/api/lookup?url=old'),undefined);

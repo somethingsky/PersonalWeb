@@ -160,6 +160,18 @@ class AppTests(unittest.TestCase):
         self.assertEqual([x['models'] for x in catalog], [['a'], ['b']])
         self.assertEqual(len(usable), 2)
 
+    def test_cancelled_audio_transfer_closes_only_the_disconnected_request(self):
+        handler = object.__new__(main.Handler)
+        handler.path = '/audio/song.mp3'
+        for exception in (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            handler.close_connection = False
+            with patch.object(handler, 'serve_file', side_effect=exception):
+                handler.do_GET()
+            self.assertTrue(handler.close_connection)
+        with patch.object(handler, 'serve_file', side_effect=OSError('disk error')):
+            with self.assertRaisesRegex(OSError, 'disk error'):
+                handler.do_GET()
+
     def test_static_assets_are_gzipped_for_clients_that_ask(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

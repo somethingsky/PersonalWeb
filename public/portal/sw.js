@@ -3,9 +3,9 @@
 const PREFIX='signal-portal-';
 // Bump the cache version on vendor changes. Data and portal modules still
 // prefer a fresh network response on every visit.
-const CACHE=PREFIX+'2026-12-12-v2';
+const CACHE=PREFIX+'2026-12-12-v3';
 const shell=[
-  '/', '/signal.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest',
+  '/', '/signal.svg','/icon-192.png','/icon-512.png','/icon-maskable.png','/manifest.webmanifest',
   '/style.css','/ambient.css','/player.css','/studio.css','/feed.css','/markets.css',
   '/head.js','/boot.js','/player.js','/app.js','/ui.js','/ambient.js','/archive.js',
   '/tools.js','/feed.js','/markets.js','/studio.js','/globe.js','/land.js',

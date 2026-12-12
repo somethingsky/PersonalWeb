@@ -960,7 +960,11 @@ class Handler(BaseHTTPRequestHandler):
 
         for prefix, directory in STATIC_MOUNTS:
             if path.startswith(prefix):
-                self.serve_file(ROOT / directory, path[len(prefix):], send_body)
+                try:
+                    self.serve_file(ROOT / directory, path[len(prefix):], send_body)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    # Seeking or switching tracks can cancel a previous range response.
+                    self.close_connection = True
                 return
         self.send_error(404)
 

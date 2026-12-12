@@ -176,13 +176,17 @@ export function journal(id) {
 }
 
 export function about() {
-  const author=box('section','about panel',image('/signal.svg','identity'),
+  const still=el('source');
+  still.media='(prefers-reduced-motion:reduce)';
+  still.srcset='/icon-192.png';
+  const author=box('section','about panel',box('picture','',still,image('/signal.svg','identity')),
     box('div','',titleBlock('ABOUT','Hi，我是 somethingsky。','我用 SIGNAL 记录值得留意的技术变化，也用浏览器做一些可以触碰、聆听和探索的小作品。'),
     link('GitHub ↗','https://github.com/somethingsky','source-link'),link('本站源码 ↗','https://github.com/somethingsky/PersonalWeb','source-link')));
   const now=box('section','panel',titleBlock('NOW','正在做什么','继续打磨 SIGNAL 的 AI 简报、开源周榜和移动阅读体验。网页实验室里还有两段从粒子和音乐出发的互动故事。',2),
     link('我的作品 →','#lab','source-link'),link('创作手记 →','#journal','source-link'));
   const updates=box('section','panel',titleBlock('CHANGELOG','最近更新',null,2));
   for (const [date,text] of [
+    ['2026-12-12','换上动态星轨标志，音乐支持一键播放、拖动进度和自动播放设置。'],
     ['2026-12-12','加入粒子地球、简报与归档、交互图表、全站搜索和主题切换。'],
     ['2026-12-11','极光圣诞树加入烟火，改进双指缩放与手机音乐控制。'],
     ['2026-12-07','音乐播放器支持贴边停靠和手机底栏。'],

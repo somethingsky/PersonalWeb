@@ -1,6 +1,5 @@
-/* Floating soundtrack player.
-   Start audio only from the player controls. */
-(function () {
+/* One audio element for the entire portal, including client-side navigation. */
+(() => {
   const TRACKS = [
     {
       file: '/audio/lighting-moment.mp3',
@@ -24,614 +23,463 @@
       tint: '#ff54b4',
     },
   ];
-  const MODES = ['sequence', 'repeat-one'];
-  const MODE_LABEL = { 'sequence': '顺序播放', 'repeat-one': '单曲循环' };
-  /* Real player glyphs, taken from Material Symbols Outlined (Apache-2.0):
-     playlist_play for "play in order" — three stacked lines plus a play
-     triangle, the mark every desktop player uses — and repeat_one for the
-     single-track loop. The previous pair was ↻ mirrored onto ↺, which read as
-     two variants of the same repeat symbol rather than two different modes.
-     [playlist_play](https://fonts.google.com/icons?selected=Material+Symbols+Outlined:playlist_play)
-     [repeat_one](https://fonts.google.com/icons?selected=Material+Symbols+Outlined:repeat_one) */
-  const MODE_GLYPH = {
-    'sequence': '<path d="M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z"/>',
-    'repeat-one': '<path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/>',
-  };
 
+  const $ = id => document.getElementById('player-' + id);
   const panel = document.getElementById('player');
-  const audio = document.getElementById('player-audio');
+  const audio = $('audio');
   if (!panel || !audio) return;
+  const toggle = $('toggle'), drawer = $('panel'), list = $('list');
+  const seek = $('seek'), volume = $('volume'), auto = $('auto');
+  const phone = matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)');
+  const root = document.documentElement;
+  const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+  function read(key, session = false) {
+    try { return (session ? sessionStorage : localStorage).getItem('signal:player-' + key); }
+    catch { return null; }
+  }
+  function save(key, value, session = false) {
+    try { (session ? sessionStorage : localStorage).setItem('signal:player-' + key, value); }
+    catch { /* Storage is optional in private browsing. */ }
+  }
 
-  const toggle = document.getElementById('player-toggle');
-  const collapse = document.getElementById('player-collapse');
-  const modeBtn = document.getElementById('player-mode');
-  const playBtn = document.getElementById('player-play');
-  const prevBtn = document.getElementById('player-prev');
-  const nextBtn = document.getElementById('player-next');
-  const titleNode = document.getElementById('player-title');
-  const artistNode = document.getElementById('player-artist');
-  const art = document.getElementById('player-art');
-  const listNode = document.getElementById('player-list');
-  const barNode = document.getElementById('player-progress-bar');
-  const elapsedNode = document.getElementById('player-elapsed');
-  const durationNode = document.getElementById('player-duration');
-
-  // Precise pointers get a docked tab; touch screens get the bottom bar, where
-  // the panel would cover the page if it opened on its own.
-  const hoverOpen = window.matchMedia('(hover: hover) and (pointer: fine)');
-
-  let index = 0;
-  let started = false;
-  let available = true;
-  let mode = 'sequence';
-  let wantsPlayback = false;
-
-  audio.volume = 0.65;
-  audio.preload = 'metadata';
+  let tracks = [], index = 0;
+  let request = 0, wantsPlayback = false, automatic = false;
+  let resumeOnReturn = false;
+  const enabled = read('auto') !== 'off';
+  // A pause survives a reload in this tab. The switch applies to future visits.
+  let pending = enabled && read('paused', true) !== '1' ? 'page' : null;
+  auto.setAttribute('aria-checked', String(enabled));
 
   function format(seconds) {
-    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-    const total = Math.floor(seconds);
-    return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+    const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+    return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
   }
 
-  function paintTrack(track) {
-    titleNode.textContent = track.title;
-    artistNode.textContent = track.artist;
-    document.documentElement.style.setProperty('--player-tint', track.tint);
-    art.style.backgroundImage = track.cover ? `url("${track.cover}")` : '';
-    art.classList.toggle('has-cover', Boolean(track.cover));
-    for (const item of listNode.children) {
-      const button = item.querySelector('button');
-      button.setAttribute('aria-current', String(Number(button.dataset.index) === index));
+  function updateTime() {
+    const ready = Number.isFinite(audio.duration) && audio.duration > 0;
+    const elapsed = ready ? audio.currentTime : 0;
+    seek.disabled = !ready;
+    seek.max = ready ? audio.duration : 1;
+    seek.value = elapsed;
+    seek.setAttribute('aria-valuetext', format(elapsed) + ' / ' + format(audio.duration));
+    panel.style.setProperty('--played', (elapsed / seek.max * 100).toFixed(2) + '%');
+    $('elapsed').textContent = format(elapsed);
+    $('duration').textContent = format(audio.duration);
+  }
+
+  function paintTrack() {
+    const track = tracks[index];
+    $('title').textContent = $('current').textContent = track.title;
+    $('artist').textContent = track.artist;
+    $('number').textContent = String(index + 1).padStart(2, '0') + ' / ' + String(tracks.length).padStart(2, '0');
+    panel.style.setProperty('--track', track.tint);
+    panel.classList.toggle('has-cover', Boolean(track.cover));
+    panel.style.setProperty('--cover', track.cover ? 'url("' + track.cover + '")' : 'none');
+    for (const [i, row] of Array.from(list.children).entries()) {
+      row.firstChild.setAttribute('aria-current', String(i === index));
     }
+    updateTime();
   }
 
-  function isExpanded() {
-    return panel.dataset.expanded === 'true';
-  }
-
-  function syncState(name) {
+  const labels = {idle:'主页音乐', blocked:'点击播放音乐', denied:'声音受限', playing:'正在播放', loading:'正在缓冲', paused:'已暂停', error:'播放失败'};
+  const notices = {error:'音频加载失败，请重试或换一首', denied:'请先在浏览器中允许此网站播放声音'};
+  function state(name) {
+    if (!tracks.length) return;
     panel.dataset.state = name;
-    playBtn.textContent = name === 'playing' ? '❚❚' : '▶';
-    playBtn.setAttribute('aria-label', name === 'playing' ? '暂停' : '播放');
-    toggle.setAttribute('aria-expanded', String(isExpanded()));
-    toggle.setAttribute('aria-label', isExpanded() ? '收起音乐播放器' : '打开音乐播放器');
-  }
-
-  function expand() {
-    if (isExpanded()) return;
-    panel.dataset.expanded = 'true';
-    syncState(panel.dataset.state || 'idle');
-  }
-
-  function contract() {
-    if (!isExpanded()) return;
-    panel.dataset.expanded = 'false';
-    syncState(panel.dataset.state || 'idle');
-  }
-
-  function setMode(next) {
-    mode = MODES.includes(next) ? next : 'sequence';
-    panel.dataset.mode = mode;
-    audio.loop = mode === 'repeat-one';
-    // Nested <svg> so the shared 24×24 view box stays consistent while the
-    // control keeps its compact 26px hit area.
-    modeBtn.innerHTML = '<svg class="player-mode-icon" viewBox="0 0 24 24" aria-hidden="true">' +
-      MODE_GLYPH[mode] + '</svg>';
-    modeBtn.setAttribute('aria-label', '切换播放模式：' + MODE_LABEL[mode] + '（当前' + MODE_LABEL[mode] + '）');
-    modeBtn.setAttribute('title', MODE_LABEL[mode]);
-    modeBtn.dataset.label = MODE_LABEL[mode];
-    document.documentElement.style.setProperty('--player-mode', `"${MODE_LABEL[mode]}"`);
-  }
-
-  function toggleMode() {
-    setMode(mode === 'sequence' ? 'repeat-one' : 'sequence');
-    try {
-      window.localStorage.setItem('signal:player-mode', mode);
-    } catch (error) {
-      /* private modes may refuse storage; the mode still works for this visit */
+    const active = name === 'playing' || name === 'loading';
+    const action = active ? '暂停' : name === 'error' ? '重试' : '播放';
+    $('state').textContent = audio.muted && active ? '已静音' : labels[name];
+    toggle.setAttribute('aria-description', $('state').textContent + ' · ' + tracks[index].title);
+    for (const button of [$('quick'), $('play')]) {
+      button.title = action + ' · ' + tracks[index].title;
+      button.setAttribute('aria-label', action + (button === $('quick') ? '音乐' : ''));
     }
+    $('notice').textContent = notices[name] || '';
   }
 
-  function load(target, andPlay) {
-    index = (target + TRACKS.length) % TRACKS.length;
-    const track = TRACKS[index];
-    audio.src = track.file;
-    paintTrack(track);
-    if (andPlay) play();
+  function source(track) {
+    if (audio.getAttribute('src') !== track.file || audio.error) audio.src = track.file;
   }
 
-  function play() {
+  // Keep a late rejection from an old track from cancelling a newer play or pause.
+  async function play(target = index, reason = 'manual') {
+    if (!tracks.length) return;
+    const id = ++request;
+    pending = null;
+    if (reason !== 'continue') automatic = reason !== 'manual';
+    if (!wantsPlayback && reason === 'manual' && audio.muted) setMuted(false);
     wantsPlayback = true;
-    const attempt = audio.play();
-    if (attempt && typeof attempt.catch === 'function') {
-      attempt.catch(() => {
-        wantsPlayback = false;
-        syncState('blocked');
-        artistNode.textContent = '浏览器阻止了自动播放，点击 ▶ 开始';
-      });
+    index = (target + tracks.length) % tracks.length;
+    source(tracks[index]);
+    finishFade();
+    if (automatic && reason !== 'continue' && !audio.muted && !volume.parentElement.hidden) {
+      // Set the gain before play(), but start the ramp only after buffering.
+      fading = true;
+      audio.volume = level / 100 * .12;
+    }
+    paintTrack();
+    state('loading');
+    try {
+      await audio.play();
+      // Already playing the selected track? There may be no new playing event.
+      if (id === request && !audio.paused && audio.readyState >= 3 && panel.dataset.state !== 'playing') state('playing');
+    } catch (error) {
+      if (id !== request) return;
+      finishFade();
+      wantsPlayback = false;
+      if (error.name === 'NotAllowedError') {
+        if (reason === 'page') pending = 'gesture';
+        state(reason === 'manual' ? 'denied' : 'blocked');
+      } else {
+        state(error.name === 'AbortError' ? 'paused' : 'error');
+      }
     }
   }
 
-  function buildList() {
-    TRACKS.forEach((track, i) => {
-      const item = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.index = String(i);
-      const name = document.createElement('span');
-      name.className = 'player-list-title';
-      name.textContent = track.title;
-      const who = document.createElement('span');
-      who.className = 'player-list-artist';
-      who.textContent = track.artist;
-      button.append(name, who);
-      button.addEventListener('click', (event) => {
-        event.stopPropagation();
-        started = true;
-        load(i, true);
-        expand();
+  function pause() {
+    ++request;
+    wantsPlayback = false;
+    pending = null;
+    audio.pause();
+    finishFade();
+    save('paused', '1', true);
+    state('paused');
+  }
+
+  function tryAuto() {
+    if (tracks.length && pending === 'page' && !document.hidden && !root.classList.contains('booting')) {
+      play(index, 'page');
+    }
+  }
+
+  // Limit the fallback to one trusted activation. Exclude form fields,
+  // outgoing links, selected text and the controls with their own actions.
+  document.addEventListener('signal:ready', () => {
+    layout(); // Finishing the intro restores the document scrollbar.
+    tryAuto();
+  });
+  document.addEventListener('visibilitychange', tryAuto);
+  document.addEventListener('click', event => {
+    if (!pending || !event.isTrusted || event.button !== 0 || event.ctrlKey || event.metaKey ||
+        event.altKey || event.shiftKey || document.hidden || root.classList.contains('booting')) return;
+    const target = event.target;
+    if (target.closest('#player, dialog, input, textarea, select, [contenteditable], #open-search, #replay, #install, a:not([href^="#"])')) return;
+    if (window.getSelection()?.isCollapsed === false) return;
+    play(index, 'gesture');
+  });
+  auto.addEventListener('click', () => {
+    const on = auto.getAttribute('aria-checked') !== 'true';
+    auto.setAttribute('aria-checked', String(on));
+    save('auto', on ? 'on' : 'off');
+    pending = null;
+    if (on && !wantsPlayback) {
+      setMuted(false);
+      play(index, 'gesture');
+    }
+    if (!on && automatic && wantsPlayback) pause();
+    if (!on && ['blocked','denied'].includes(panel.dataset.state)) state('idle');
+  });
+
+  audio.addEventListener('playing', () => {
+    if (audio.paused) return;
+    fadeIn();
+    wantsPlayback = true;
+    pending = null;
+    save('paused', '0', true);
+    save('track', tracks[index].file, true);
+    state('playing');
+    if ('mediaSession' in navigator && window.MediaMetadata) {
+      const {title, artist, cover} = tracks[index];
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title, artist, album:'SIGNAL · 主页音乐',
+        artwork: [{src: cover || '/icon-512.png'}],
       });
-      item.append(button);
-      listNode.append(item);
-    });
-  }
-
-  /* The soundtrack is not published with the code. When the host mounts do not
-     contain it, hide the player rather than showing errors or a dead button. */
-  function verifySources() {
-    return Promise.all(TRACKS.map((track) => fetch(track.file, { method: 'HEAD', cache: 'no-store' })
-      .then((response) => response.ok)
-      .catch(() => false))).then((results) => {
-      available = results.some(Boolean);
-      if (!available) {
-        panel.hidden = true;
-        panel.classList.add('is-unavailable');
-      }
-      return available;
-    });
-  }
-
-  buildList();
-  paintTrack(TRACKS[0]);
-
-  try {
-    const saved = window.localStorage.getItem('signal:player-mode');
-    if (saved) setMode(saved);
-    else setMode('sequence');
-  } catch (error) {
-    setMode('sequence');
-  }
-  syncState('idle');
-
-  audio.addEventListener('play', () => syncState('playing'));
+    }
+  });
+  audio.addEventListener('waiting', () => {
+    if (!audio.paused && wantsPlayback) state('loading');
+  });
   audio.addEventListener('pause', () => {
-    if (audio.ended) return;
-    syncState(audio.currentTime > 0 ? 'paused' : 'idle');
+    if (!audio.paused || audio.ended || audio.error || !wantsPlayback) return;
+    finishFade();
+    wantsPlayback = false;
+    state('paused');
   });
   audio.addEventListener('ended', () => {
-    // loop=true already restarts in repeat-one; this only handles the sequence.
-    if (mode === 'repeat-one') return;
-    load(index + 1, wantsPlayback);
-  });
-  audio.addEventListener('loadedmetadata', () => {
-    durationNode.textContent = format(audio.duration);
-  });
-  audio.addEventListener('timeupdate', () => {
-    const ratio = audio.duration ? audio.currentTime / audio.duration : 0;
-    barNode.style.width = (ratio * 100).toFixed(2) + '%';
-    elapsedNode.textContent = format(audio.currentTime);
+    if (wantsPlayback && !audio.loop) play(index + 1, 'continue');
   });
   audio.addEventListener('error', () => {
-    if (!audio.src) return;
-    syncState('blocked');
-    artistNode.textContent = '音频加载失败，稍后再试或换一首';
+    if (!audio.error) return;
+    finishFade();
+    ++request;
+    wantsPlayback = false;
+    pending = null;
+    state('error');
+  });
+  for (const event of ['loadedmetadata', 'timeupdate', 'durationchange']) audio.addEventListener(event, updateTime);
+  seek.addEventListener('input', () => {
+    if (!seek.disabled) audio.currentTime = Number(seek.value);
+    updateTime();
   });
 
-  playBtn.addEventListener('click', (event) => {
-    event.stopPropagation();
-    if (!started) {
-      started = true;
-      load(index, true);
-      expand();
-      return;
-    }
-    if (audio.paused) play();
-    else {
-      wantsPlayback = false;
-      audio.pause();
-    }
+  function setMode(single) {
+    audio.loop = single;
+    panel.dataset.mode = single ? 'repeat-one' : 'sequence';
+    $('mode').title = single ? '单曲循环' : '顺序播放';
+    $('mode').setAttribute('aria-pressed', String(single));
+  }
+  setMode(read('mode') === 'repeat-one');
+  $('mode').addEventListener('click', () => {
+    setMode(!audio.loop);
+    save('mode', panel.dataset.mode);
   });
-  nextBtn.addEventListener('click', (event) => {
-    event.stopPropagation();
-    started = true;
-    load(index + 1, true);
-    expand();
+
+  let level = clamp(Number(read('volume')) || 28, 1, 100);
+  let fading = false, fadeTimer;
+  function finishFade() {
+    if (!fading) return;
+    clearInterval(fadeTimer);
+    fadeTimer = null;
+    fading = false;
+    audio.volume = level / 100;
+  }
+  function fadeIn() {
+    if (!fading || fadeTimer) return;
+    const start = performance.now();
+    fadeTimer = setInterval(() => {
+      const t = (performance.now() - start) / 850;
+      if (t >= 1) finishFade();
+      else audio.volume = level / 100 * (.12 + .88 * t * (2 - t));
+    }, 40);
+  }
+  function volumeUI() {
+    if (fading) return;
+    const silent = audio.muted || !audio.volume;
+    $('mute').setAttribute('aria-pressed', String(silent));
+    $('mute').title = silent ? '取消静音' : '静音';
+    volume.value = silent ? 0 : Math.round(audio.volume * 100);
+    volume.style.setProperty('--level', volume.value + '%');
+    volume.setAttribute('aria-valuetext', volume.value + '%');
+    if (wantsPlayback) $('state').textContent = silent ? '已静音' : labels[panel.dataset.state];
+  }
+  function setMuted(muted) {
+    if (audio.muted === muted) return;
+    audio.muted = muted;
+    save('muted', muted ? '1' : '0');
+    if (muted) pending = null;
+  }
+  // Some devices reserve volume for hardware controls.
+  try { audio.volume = level / 100; } catch {}
+  volume.parentElement.hidden = Math.abs(audio.volume - level / 100) > .001;
+  if (read('muted') === '1') {
+    audio.muted = true;
+    pending = null;
+  }
+  volumeUI();
+  volume.addEventListener('input', () => {
+    finishFade();
+    setMuted(Number(volume.value) === 0);
+    if (!audio.muted) {
+      level = Number(volume.value);
+      audio.volume = level / 100;
+    }
+    volumeUI();
   });
-  prevBtn.addEventListener('click', (event) => {
-    event.stopPropagation();
-    started = true;
+  volume.addEventListener('change', () => save('volume', level));
+  $('mute').addEventListener('click', () => {
+    setMuted(!audio.muted);
+    finishFade();
+    volumeUI();
+  });
+  audio.addEventListener('volumechange', volumeUI);
+
+  const togglePlay = () => wantsPlayback ? pause() : play();
+  const next = () => play(index + 1);
+  function previous() {
     if (audio.currentTime > 3) {
       audio.currentTime = 0;
       if (audio.paused) play();
+    } else play(index - 1);
+  }
+  for (const button of [$('quick'), $('play')]) button.addEventListener('click', togglePlay);
+  for (const button of [$('skip'), $('next')]) button.addEventListener('click', next);
+  $('prev').addEventListener('click', previous);
+  if ('mediaSession' in navigator) {
+    for (const [action, fn] of Object.entries({play: () => play(), pause, previoustrack: previous, nexttrack: next})) {
+      try { navigator.mediaSession.setActionHandler(action, fn); } catch {}
+    }
+  }
+
+  function expand(open) {
+    panel.dataset.expanded = String(open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? '收起音乐播放器' : '展开音乐播放器');
+    drawer.inert = !open;
+    if (open) {
+      if (!wantsPlayback && !audio.error) {
+        audio.preload = 'metadata';
+        source(tracks[index]);
+      }
+      drawer.scrollTop = 0;
+      layout();
+    }
+  }
+  $('collapse').addEventListener('click', () => {
+    expand(false);
+    toggle.focus({preventScroll:true});
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || drawer.inert || document.querySelector('dialog[open]')) return;
+    const focused = panel.contains(document.activeElement);
+    expand(false);
+    if (focused) toggle.focus({preventScroll:true});
+  });
+  document.addEventListener('click', event => {
+    if (!drawer.inert && !panel.contains(event.target)) expand(false);
+  }, true);
+  panel.addEventListener('focusout', event => {
+    if (event.relatedTarget && !panel.contains(event.relatedTarget)) expand(false);
+  });
+
+  // Keep the whole rail inside the content viewport (innerWidth includes
+  // desktop scrollbars). Only the drawer needs room to expand vertically.
+  const strip = panel.querySelector('.player-strip');
+  let anchor = {x:1, y:.5};
+  let drag = null, suppressClick = false;
+  try {
+    const saved = JSON.parse(read('pos'));
+    if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) {
+      // Older versions stored pixel coordinates.
+      anchor = saved.relative ? saved : {
+        x: saved.x < 40 ? 0 : saved.x > root.clientWidth - 40 ? 1 : saved.x / root.clientWidth,
+        y: saved.y / root.clientHeight,
+      };
+    }
+  } catch {}
+
+  function layout() {
+    if (panel.hidden) return;
+    if (phone.matches) {
+      panel.classList.remove('is-placed', 'is-dragging');
+      panel.style.removeProperty('left');
+      panel.style.removeProperty('top');
+      for (const key of ['dock','side','flush']) delete panel.dataset[key];
+      drag = null;
       return;
     }
-    load(index - 1, true);
-    expand();
-  });
-  modeBtn.addEventListener('click', (event) => {
-    event.stopPropagation();
-    toggleMode();
-  });
-
-  // The panel opens on a press and closes on a press or on Escape. Sweeping a
-  // pointer across the dock used to slide it out on its own, which opened the
-  // player whenever someone merely moved toward the edge of the page.
-  toggle.addEventListener('click', (event) => {
-    event.stopPropagation();
-    if (suppressNextClick) {
-      suppressNextClick = false;
-      return;
-    }
-    // On the docked edge a sweep is enough to show the mini window, but the
-    // full panel still needs this press.
-    if (isExpanded()) contract();
-    else expand();
-  });
-  collapse.addEventListener('click', (event) => {
-    event.stopPropagation();
-    contract();
-  });
-  /* --- Dock, drag and edge snap ------------------------------------------
-     The tab is the mini window. At rest it sits flush against a screen edge,
-     tucked in so only an 18px nub shows; sweeping the pointer onto that nub
-     slides the mini window out, and leaving tucks it back in. Only a press
-     opens the full panel.
-
-     `side` is the edge the handle hugs, and the drawer always grows away from
-     that edge: hugging the right edge the drawer opens leftwards, hugging the
-     left edge it opens rightwards. The drawer is never moved by retraction
-     (that is a transform on the handle only), so the handle keeps its place.
-
-     Geometry is expressed around the handle's CENTRE, because that is what the
-     pointer follows while dragging. The container's box is derived from it —
-     it is as tall as the taller of the handle and the drawer — and both the
-     handle and the drawer are kept inside the viewport on every write. */
-  const DRAG_THRESHOLD = 6;
-  const SNAP = 72;             // how close to an edge counts as "snap here"
-  const POSITION_KEY = 'signal:player-pos';
-  const drawer = document.getElementById('player-panel');
-  let drag = null;
-  let suppressNextClick = false;
-  let side = 'right';
-  let dockX = 0;
-  let dockY = 0;
-  let placed = false;
-  let sweepTimer = 0;
-
-  function isPhone() {
-    return window.matchMedia('(max-width: 760px)').matches;
-  }
-
-  function tabSize() {
-    return {
-      width: toggle.offsetWidth || 46,
-      height: toggle.offsetHeight || 220,
-    };
-  }
-
-  /* The drawer's height from its layout box: while it is shut the slide
-     transform parks it off-screen, so a getBoundingClientRect measurement
-     would come back clipped. */
-  function drawerSize() {
-    return {
-      width: drawer.offsetWidth || 272,
-      height: parseFloat(getComputedStyle(drawer).height) || drawer.offsetHeight || 220,
-    };
-  }
-
-  function layoutHeight() {
-    return Math.max(tabSize().height, drawerSize().height);
-  }
-
-  function clampRange(value, min, max) {
-    // Bounds can cross when the viewport is smaller than the strip; folding
-    // them first keeps the result sane instead of pinning it to an edge.
-    if (min > max) {
-      const mid = (min + max) / 2;
-      min = mid;
-      max = mid;
-    }
-    return Math.min(Math.max(value, min), max);
-  }
-
-  /* Centre coordinates are clamped so the whole strip stays on screen — not
-     just the handle. Hugging the right edge the drawer hangs to the handle's
-     left, so the centre cannot go further left than drawerW + tabW/2; hugging
-     the left edge it hangs to the right, so the centre stops a drawerW short
-     of the right edge. Vertically both sides use the strip's full height,
-     because the container is as tall as the drawer, not the handle. */
-  function horizontalBounds() {
-    const tab = tabSize();
-    const drawerW = drawerSize().width;
-    const half = tab.width / 2;
-    const left = half;
-    const right = window.innerWidth - half;
-    if (side === 'right') {
-      return { min: Math.min(drawerW + half, right), max: right };
-    }
-    return { min: left, max: Math.max(left, right - drawerW) };
-  }
-
-  function verticalBounds() {
-    const strip = layoutHeight();
-    return { min: strip / 2, max: Math.max(strip / 2, window.innerHeight - strip / 2) };
-  }
-
-  /* Writes the dock position. dockX / dockY are the handle's CENTRE: the
-     container is anchored from that point and the handle lands exactly under
-     the pointer whatever its own size is.
-
-     The two children are ordered inline — never through `flex-direction`,
-     which would also mirror the drawer's slide — so the row always runs
-     handle→drawer when the handle hugs the left edge and drawer→handle when it
-     hugs the right one. The collapsed CSS transform then slides the drawer
-     away from the handle in both cases, rather than over it. */
-  function apply() {
-    if (isPhone()) {
-      clearPlacement();
-      return;
-    }
-    const tab = tabSize();
-    const drawerW = drawerSize().width;
-    const strip = layoutHeight();
-
-    // Which edge the handle hugs follows from where the handle IS, not from a
-    // flag written on release: clamping against the previous side's band would
-    // pin the handle inside it and make the middle of the screen uncrossable.
-    side = sideFor(dockX);
-
-    const hb = horizontalBounds();
-    const vb = verticalBounds();
-    const cx = clampRange(dockX, hb.min, hb.max);
-    const cy = clampRange(dockY, vb.min, vb.max);
-    dockX = cx;
-    dockY = cy;
-
-    placed = true;
-    panel.classList.add('is-placed');
+    const width = root.clientWidth, height = root.clientHeight;
+    const w = strip.offsetWidth, h = strip.offsetHeight;
+    const x = Math.round(clamp(anchor.x * width - w / 2, 0, width - w));
+    const y = Math.round(clamp(anchor.y * height - h / 2, 0, height - h));
+    const top = clamp(y + (h - drawer.offsetHeight) / 2, 8, height - drawer.offsetHeight - 8);
+    panel.dataset.side = x + w / 2 <= width / 2 ? 'left' : 'right';
+    panel.dataset.flush = String(x === 0 || x + w === width);
     panel.dataset.dock = 'edge';
-    panel.dataset.side = side;
-
-    const handleLeft = cx - tab.width / 2;
-    const containerTop = cy - strip / 2;
-    toggle.style.order = side === 'left' ? '1' : '2';
-    drawer.style.order = side === 'left' ? '2' : '1';
-    panel.style.flexDirection = 'row';
-    panel.style.left = (side === 'right' ? Math.round(handleLeft) - drawerW : Math.round(handleLeft)) + 'px';
-    panel.style.top = Math.round(containerTop) + 'px';
-    panel.style.right = 'auto';
-    panel.style.bottom = 'auto';
-    panel.style.transform = 'none';
-
-    // A dock that has come to rest flush against an edge can tuck itself into
-    // that edge and leave a nub; one parked in the middle of the screen has no
-    // edge to tuck into, so it stays fully drawn instead of vanishing.
-    panel.dataset.flush = String(
-      side === 'right' ? cx >= hb.max - 0.5 : cx <= hb.min + 0.5
-    );
+    panel.classList.add('is-placed');
+    panel.style.left = x + 'px';
+    panel.style.top = y + 'px';
+    panel.style.setProperty('--drawer-y', Math.round(top - y) + 'px');
   }
 
-  /* Drops every desktop dock write so the phone layout (a full-width bottom
-     bar) is positioned by CSS alone. Without this, resizing down from a
-     desktop window would leave stale inline coordinates on the bar. */
-  function clearPlacement() {
-    placed = false;
-    panel.classList.remove('is-placed', 'is-dragging');
-    panel.style.left = '';
-    panel.style.top = '';
-    panel.style.right = '';
-    panel.style.bottom = '';
-    panel.style.flexDirection = '';
-    panel.style.transform = '';
-    toggle.style.order = '';
-    drawer.style.order = '';
-    delete panel.dataset.dock;
-    delete panel.dataset.side;
-    delete panel.dataset.flush;
-    delete panel.dataset.mini;
-  }
-
-  function setMini(shown) {
-    panel.dataset.mini = shown ? 'shown' : 'hidden';
-  }
-
-  function retract() {
-    if (isPhone()) return;
-    if (isExpanded()) contract();
-    setMini(false);
-  }
-
-  function showMini() {
-    if (isPhone()) return;
-    window.clearTimeout(sweepTimer);
-    setMini(true);
-  }
-
-  /* Tucks the mini window away after a grace period, unless the pointer has
-     picked it back up or the full panel is open. */
-  function scheduleRetract() {
-    if (isPhone()) return;
-    window.clearTimeout(sweepTimer);
-    sweepTimer = window.setTimeout(() => {
-      if (panel.matches(':hover') || isExpanded()) return;
-      retract();
-    }, 420);
-  }
-
-  /* Which edge the handle hugs, decided by where its centre sits. In the left
-     half it hugs the left edge and the drawer opens rightwards; in the right
-     half it hugs the right edge and the drawer opens leftwards. */
-  function sideFor(centre) {
-    return centre <= window.innerWidth / 2 ? 'left' : 'right';
-  }
-
-  /* Picks the edge the handle came to rest nearest and pulls it flush when it
-     is within SNAP of that edge. The flush targets come from the same bounds
-     `apply()` clamps to, so a snap can never push the drawer off-screen. */
-  function snapToEdge() {
-    side = sideFor(dockX);
-    const hb = horizontalBounds();
-    if (side === 'left' && dockX <= hb.min + SNAP) dockX = hb.min;
-    if (side === 'right' && dockX >= hb.max - SNAP) dockX = hb.max;
-
-    const vb = verticalBounds();
-    if (dockY <= vb.min + SNAP) dockY = vb.min;
-    else if (dockY >= vb.max - SNAP) dockY = vb.max;
-  }
-
-  function savePosition() {
-    if (!placed) return;
-    try {
-      window.localStorage.setItem(POSITION_KEY, JSON.stringify({
-        x: Math.round(dockX),
-        y: Math.round(dockY),
-        side,
-      }));
-    } catch (error) {
-      /* storage can be refused; the dock still follows the pointer this visit */
-    }
-  }
-
-  function restorePosition() {
-    if (isPhone()) {
-      clearPlacement();
-      return;
-    }
-    const tab = tabSize();
-    let saved = null;
-    try {
-      saved = JSON.parse(window.localStorage.getItem(POSITION_KEY) || 'null');
-    } catch (error) {
-      saved = null;
-    }
-    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
-      side = saved.side === 'left' ? 'left' : 'right';
-      dockX = saved.x;
-      dockY = saved.y;
-    } else {
-      // Default resting place: flush to the right edge, vertically centred.
-      side = 'right';
-      dockX = window.innerWidth - tab.width / 2;
-      dockY = window.innerHeight / 2;
-    }
-    apply();
-    setMini(false);
-  }
-
-  function onDragStart(event) {
-    if (isPhone()) return;
-    if (event.button !== undefined && event.button !== 0) return;
-    drag = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      originX: dockX,
-      originY: dockY,
-      moved: false,
-    };
-    try {
-      toggle.setPointerCapture(event.pointerId);
-    } catch (error) {
-      /* capture is a nicety; pointermove still lands while the tab is held */
-    }
-  }
-
-  function onDragMove(event) {
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
-    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < DRAG_THRESHOLD) return;
-    if (!drag.moved) {
-      drag.moved = true;
-      panel.classList.add('is-dragging');
-      setMini(true);
-    }
-    // While the pointer is down the dock follows it without snapping or
-    // flipping: both are decided on release so the layout cannot oscillate.
-    // apply() clamps the centre against the current side's bounds, which is
-    // what keeps the drawer on screen mid-drag too.
-    dockX = drag.originX + dx;
-    dockY = drag.originY + dy;
-    apply();
-    event.preventDefault();
-  }
-
-  function onDragEnd(event) {
-    if (!drag || event.pointerId !== drag.pointerId) return;
+  toggle.addEventListener('pointerdown', event => {
+    suppressClick = false;
+    if (phone.matches || event.button !== 0 || !event.isPrimary) return;
+    const rect = strip.getBoundingClientRect();
+    drag = {id:event.pointerId, x:event.clientX, y:event.clientY,
+      cx:rect.left + rect.width / 2, cy:rect.top + rect.height / 2, moved:false};
+    toggle.setPointerCapture(event.pointerId);
+  });
+  toggle.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    drag.moved = true;
+    panel.classList.add('is-dragging');
+    anchor.x = clamp((drag.cx + dx) / root.clientWidth, 0, 1);
+    anchor.y = clamp((drag.cy + dy) / root.clientHeight, 0, 1);
+    layout();
+  });
+  function finishDrag(event) {
+    if (!drag || event.pointerId !== drag.id) return;
     const moved = drag.moved;
     drag = null;
-    panel.classList.remove('is-dragging');
-    try {
-      toggle.releasePointerCapture(event.pointerId);
-    } catch (error) {
-      /* already released by the pointer itself */
-    }
     if (!moved) return;
-    snapToEdge();
-    apply();
-    savePosition();
-    setMini(true);
-    scheduleRetract();
-    // A drag that ends over the handle must not also fire the toggle click.
-    suppressNextClick = true;
+    suppressClick = true;
+    panel.classList.remove('is-dragging');
+    if (anchor.x * root.clientWidth <= 72) anchor.x = 0;
+    if ((1 - anchor.x) * root.clientWidth <= 72) anchor.x = 1;
+    layout();
+    save('pos', JSON.stringify({...anchor, relative:true}));
   }
-
-  toggle.addEventListener('pointerdown', onDragStart);
-  toggle.addEventListener('pointermove', onDragMove);
-  toggle.addEventListener('pointerup', onDragEnd);
-  toggle.addEventListener('pointercancel', onDragEnd);
-
-  // Sweeping the pointer onto the nub brings the mini window out; leaving tucks
-  // it away again. Hover never opens the full panel — that is a press only.
-  toggle.addEventListener('pointerenter', (event) => {
-    if (drag) return;
-    if (event.pointerType && event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
-    showMini();
-  });
-  toggle.addEventListener('pointerleave', () => {
-    if (drag) return;
-    scheduleRetract();
-  });
-  panel.addEventListener('pointerenter', (event) => {
-    if (drag) return;
-    if (event.pointerType && event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
-    showMini();
-  });
-  panel.addEventListener('pointerleave', () => {
-    if (drag) return;
-    scheduleRetract();
-  });
-
-  window.addEventListener('resize', () => {
-    if (isPhone()) {
-      clearPlacement();
-      return;
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) toggle.addEventListener(type, finishDrag);
+  toggle.addEventListener('click', event => {
+    if (!suppressClick || event.detail === 0) {
+      if (drawer.inert && pending && event.isTrusted) play(index, 'gesture');
+      expand(drawer.inert);
     }
-    // Re-entering the desktop layout after a phone-sized window restores the
-    // dock from storage; re-entering the phone layout drops every inline
-    // coordinate so the bottom bar is positioned by CSS alone.
-    if (!placed) restorePosition();
-    else apply();
+    suppressClick = false;
   });
+  window.addEventListener('resize', layout);
+  phone.addEventListener('change', layout);
+  const observer = new ResizeObserver(layout);
+  for (const element of [root, strip, drawer]) observer.observe(element);
 
-  restorePosition();
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') contract();
+  // The soundtrack is a private mount. A repository-only preview has no
+  // player, and a partial mount should never produce dead playlist entries.
+  async function available(track) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch(track.file, {method:'HEAD', cache:'no-store', signal:controller.signal});
+      return res.ok && !res.headers.get('Content-Type')?.includes('text/html');
+    } catch { return false; }
+    finally { clearTimeout(timeout); }
+  }
+  let probing = false;
+  async function init() {
+    if (probing || tracks.length || navigator.onLine === false) return;
+    probing = true;
+    const results = await Promise.all(TRACKS.map(available));
+    probing = false;
+    tracks = TRACKS.filter((_, i) => results[i]);
+    if (!tracks.length) return;
+    const savedTrack = read('track', true);
+    index = Math.max(0, tracks.findIndex(track => track.file === savedTrack));
+    tracks.forEach((track, i) => {
+      const row = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = track.title;
+      button.dataset.index = String(i + 1).padStart(2, '0');
+      button.addEventListener('click', () => {
+        if (i === index && wantsPlayback) audio.currentTime = 0;
+        play(i);
+      });
+      row.append(button);
+      list.append(row);
+    });
+    paintTrack();
+    state('idle');
+    panel.hidden = false;
+    layout();
+    tryAuto();
+  }
+  init();
+  window.addEventListener('online', init);
+  window.addEventListener('pagehide', () => {
+    resumeOnReturn = wantsPlayback;
+    pending = null;
+    wantsPlayback = false;
+    ++request;
+    audio.pause();
+    finishFade();
   });
-
-  verifySources();
-  window.addEventListener('pagehide', () => audio.pause());
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted || !tracks.length) return;
+    state('paused');
+    if (resumeOnReturn) {
+      pending = 'page';
+      tryAuto();
+    }
+  });
 })();

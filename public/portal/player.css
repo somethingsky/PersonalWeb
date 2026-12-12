@@ -1,327 +1,235 @@
-/* ==========================================================================
-   Floating soundtrack player
-   Desktop: docks to the right edge, opens on a press, and can be dragged.
-   Mobile: a compact bottom bar that never covers more than its own height.
-   ========================================================================== */
-
+/* The rail is always visible. Its whole hit area stays clear of the scrollbar. */
 .player {
-  position: fixed; top: 50%; right: 0; z-index: 400;
-  transform: translateY(-50%);
-  display: flex; align-items: stretch;
-  font-family: var(--font-mono);
-  --player-tint: var(--cyan);
-  pointer-events: none;
+  --accent: color-mix(in srgb, var(--track) 78%, #e8f8ff);
+  --wash: color-mix(in srgb, var(--track) 10%, var(--panel-solid));
+  --border: color-mix(in srgb, var(--track) 38%, var(--edge));
+  --surface: linear-gradient(135deg, var(--wash), var(--panel-solid) 75%);
+  --button: linear-gradient(135deg,#b2fff1,var(--track) 68%,#80f3d7);
+  --ink: #062031;
+  --rail: clamp(48px,4vw,58px);
+  position:fixed;
+  top:50%;
+  right:0;
+  z-index:400;
+  color:var(--text-hi);
+  font-variant-numeric:tabular-nums;
+  line-height:1.4;
+  text-align:left;
+  user-select:none;
+  -webkit-tap-highlight-color:transparent;
 }
-.player[hidden] { display: none; }
-.player > * { pointer-events: auto; }
-
-/* Dragged dock. Once the handle has been moved with the pointer the element is
-   positioned by its top-left corner instead of the right edge, so the inline
-   left/top wins over the docked defaults. The script writes the flex order
-   inline: with the handle hugging the left edge the drawer follows it, and
-   with the handle on the right edge the drawer precedes it.
-
-   `data-side` names the edge the HANDLE hugs, so the drawer always opens away
-   from that edge. `data-flush` says whether the handle actually came to rest
-   against an edge: only a flush dock may tuck itself in, because a dock parked
-   mid-screen has no edge to hide behind. */
-.player.is-placed { transform: none; right: auto; top: auto; bottom: auto; }
-/* No clipping here. The dock is fixed-position, so the tucked handle's 15px
-   overhang cannot add a scrollbar to the document, and clipping the dock would
-   also trim the drawer's outer shadow the moment it opens. */
-.player.is-dragging { z-index: 500; }
-.player.is-dragging .player-tab { cursor: grabbing; }
-
-/* The mini window is the handle: a flush dock tucks it into the edge leaving
-   an 18px nub, and sweeping the pointer onto that nub slides it back out. Only
-   a press opens the full drawer. translateX is a share of the handle's own
-   width, so the nub stays 18px whatever the label makes the handle's size. */
-.player[data-flush='true'][data-mini='hidden'][data-side='right'] .player-tab { transform: translateX(calc(100% - 18px)); }
-.player[data-flush='true'][data-mini='hidden'][data-side='left'] .player-tab { transform: translateX(calc(-100% + 18px)); }
-.player .player-tab { transition: transform .42s var(--ease), background .3s var(--ease), border-color .3s var(--ease), color .3s var(--ease); }
-
-/* The handle drops the border that meets the screen edge and notches the
-   corner the drawer emerges from, so its silhouette reads as a tab coming out
-   of the frame rather than a floating card. */
-.player[data-side='right'] .player-tab {
-  border-right: 0; border-left: 1px solid var(--line-2);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 12px);
-}
-.player[data-side='left'] .player-tab {
-  border-left: 0; border-right: 1px solid var(--line-2);
-  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
-}
-.player-tab {
-  order: 2; align-self: center; isolation: isolate;
-  display: flex; flex-direction: column; align-items: center; gap: 9px;
-  padding: 15px 9px;
-  border: 1px solid var(--line-2); border-right: 0;
-  background: rgba(8, 15, 26, .94);
-  color: var(--player-tint); cursor: grab;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 12px);
-  transition: background .3s var(--ease), border-color .3s var(--ease), color .3s var(--ease);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-.player-tab:hover { background: rgba(12, 24, 38, .98); border-color: var(--player-tint); }
-.player-tab-label { writing-mode: vertical-rl; text-orientation: mixed; line-height: 1; font-size: var(--font-caption); letter-spacing: .16em; color: var(--muted); }
-.player-tab:hover .player-tab-label { color: var(--player-tint); }
-
-.player-eq { display: flex; align-items: flex-end; gap: 2px; height: 14px; flex: none; }
-.player-eq i { width: 2px; height: 4px; background: currentColor; opacity: .55; transition: opacity .4s var(--ease); }
-.player[data-state='playing'] .player-eq i { opacity: 1; animation: eq 1.1s ease-in-out infinite; }
-.player[data-state='playing'] .player-eq i:nth-child(2) { animation-delay: .18s; }
-.player[data-state='playing'] .player-eq i:nth-child(3) { animation-delay: .36s; }
-.player[data-state='playing'] .player-eq i:nth-child(4) { animation-delay: .54s; }
-@keyframes eq { 0%, 100% { height: 3px; } 50% { height: 13px; } }
-
-/* Flash the tab once audio starts on a touch device, where the panel stays shut. */
-.player.is-pinged .player-tab { animation: tab-ping 1.3s var(--ease) 2; }
-@keyframes tab-ping {
-  0%, 100% { box-shadow: none; }
-  40% { box-shadow: 0 0 0 2px var(--player-tint), 0 0 26px rgba(60, 234, 255, .55); }
-}
-
-.player-panel {
-  order: 1; position: relative;
-  /* The width is fixed and always laid out, expanded or not: the script reads
-     the drawer's real box to place the dock, so a collapsed-to-zero panel
-     would report a 0px drawer and every clamp would be computed against the
-     wrong strip. Withdrawal is a transform instead, which leaves the layout
-     box intact and the geometry trustworthy. */
-  width: 272px;
-  display: flex; flex-direction: column; gap: 10px;
-  padding: 15px 18px 14px;
-  background: linear-gradient(160deg, rgba(13, 24, 38, .98), rgba(7, 13, 23, .99));
-  border: 1px solid var(--line-2); border-right: 0;
-  box-shadow: -18px 0 50px rgba(0, 0, 0, .55);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  clip-path: polygon(16px 0, 100% 0, 100% 100%, 0 100%, 0 16px);
-  transform: translateX(100%);
-  opacity: 0;
-  visibility: hidden;
-  transition: transform .44s var(--ease), opacity .34s var(--ease), visibility .44s;
-}
-/* A dock whose handle hugs the LEFT edge has no room to the left of its tab, so
-   the drawer opens on the right instead: it is ordered after the tab, its outer
-   border and shadow flip, and it withdraws to the left. The base rules above
-   describe the right-hugging dock. */
-.player[data-side='left'] .player-panel {
-  order: 2;
-  border-right: 1px solid var(--line-2); border-left: 0;
-  box-shadow: 18px 0 50px rgba(0, 0, 0, .55);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - 16px) 100%, 0 calc(100% - 16px));
-  transform: translateX(-100%);
-}
-.player[data-expanded='true'] .player-panel { transform: none; opacity: 1; visibility: visible; }
-.player-panel::before {
-  content: ''; position: absolute; left: 0; top: 0; width: 2px; height: 100%;
-  background: linear-gradient(180deg, var(--player-tint), transparent 65%);
-}
-.player[data-side='left'] .player-panel::before { left: auto; right: 0; }
-
-.player-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.player-eyebrow { font-size: var(--font-caption); letter-spacing: .08em; color: var(--player-tint); }
-.player-head-tools { display: inline-flex; align-items: center; gap: 4px; }
-
-.player-mode, .player-collapse {
-  display: grid; place-items: center;
-  width: 26px; height: 26px; padding: 0;
-  border: 1px solid transparent; border-radius: 3px; background: none;
-  color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1;
-  transition: color .3s var(--ease), border-color .3s var(--ease), background .3s var(--ease);
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-/* Mode glyphs are inline SVG paths from Material Symbols, so a 15px control
-   still renders a crisp playlist mark instead of a downscaled font character. */
-.player-mode { font-size: 15px; }
-.player-mode-icon { display: block; width: 16px; height: 16px; fill: currentColor; }
-.player-mode:hover, .player-collapse:hover { color: var(--player-tint); border-color: var(--line-2); background: var(--ghost); }
-.player-mode[data-label]::after {
-  content: attr(data-label);
-  position: absolute; right: 12px; top: 44px;
-  padding: 3px 7px; font-family: var(--font-body); font-size: var(--font-caption); letter-spacing: .02em;
-  color: var(--player-tint); background: rgba(6, 13, 22, .96); border: 1px solid var(--line-2);
-  opacity: 0; pointer-events: none; transition: opacity .3s var(--ease);
-}
-.player-mode:hover::after { opacity: 1; }
-
-.player-main { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 12px; align-items: center; margin: 2px 0; }
-.player-copy { min-width: 0; }
-
-.player-art {
-  position: relative; width: 58px; height: 58px;
-  display: grid; place-items: center;
-  background: radial-gradient(circle at 50% 50%, rgba(60, 234, 255, .18), transparent 64%);
-  background-size: cover; background-position: center;
-  border: 1px solid var(--line);
-  overflow: hidden;
-}
-.player-art.has-cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5, 10, 18, .3), rgba(5, 10, 18, .8)); }
-.player-disc {
-  width: 34px; height: 34px; border-radius: 50%;
-  border: 1px solid var(--player-tint);
-  background: repeating-radial-gradient(circle, rgba(60, 234, 255, .22) 0 1px, transparent 1px 5px);
-  box-shadow: 0 0 18px rgba(60, 234, 255, .28);
-  animation: spin 7s linear infinite;
-  animation-play-state: paused;
-}
-.player[data-state='playing'] .player-disc { animation-play-state: running; }
-
-.player-title {
-  margin: 0;
-  font-family: var(--font-display); font-size: 14.5px; font-weight: 600; color: var(--text-hi);
-  line-height: 1.3; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.player-artist { margin: 3px 0 0; font-size: var(--font-caption); letter-spacing: .02em; color: var(--muted); line-height: 1.5; }
-
-.player-progress { position: relative; height: 2px; background: rgba(60, 234, 255, .16); overflow: hidden; }
-.player-progress span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--player-tint), var(--lime)); box-shadow: 0 0 10px var(--player-tint); transition: width .25s linear; }
-.player-time { display: flex; justify-content: space-between; font-size: var(--font-caption); letter-spacing: .04em; color: var(--muted-2); font-variant-numeric: tabular-nums; }
-
-.player-controls { display: flex; align-items: center; justify-content: center; gap: 14px; }
-.player-controls button {
-  display: grid; place-items: center;
-  width: 34px; height: 34px; border-radius: 50%;
-  border: 1px solid var(--line-2); background: var(--ghost);
-  color: var(--text); font-size: 13px; cursor: pointer;
-  transition: border-color .3s var(--ease), color .3s var(--ease), box-shadow .3s var(--ease), transform .3s var(--ease);
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-.player-controls button:hover { border-color: var(--player-tint); color: var(--player-tint); box-shadow: 0 0 18px rgba(60, 234, 255, .22); transform: translateY(-1px); }
-.player-controls #player-play { width: 42px; height: 42px; font-size: 15px; border-color: var(--player-tint); color: var(--player-tint); }
-
-.player-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 104px; overflow-y: auto; }
-.player-list button {
-  width: 100%; display: flex; flex-direction: column; gap: 1px; text-align: left;
-  padding: 6px 8px; border: 1px solid transparent; background: none; cursor: pointer;
-  color: var(--muted); transition: background .25s var(--ease), border-color .25s var(--ease), color .25s var(--ease);
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-.player-list button:hover { background: var(--ghost); color: var(--text); }
-.player-list button[aria-current='true'] { border-color: var(--line-2); background: rgba(60, 234, 255, .08); }
-.player-list button[aria-current='true'] .player-list-title { color: var(--player-tint); }
-.player-list-title { font-size: var(--font-small); line-height: 1.5; overflow-wrap: anywhere; }
-.player-list-artist { font-size: var(--font-caption); letter-spacing: .02em; color: var(--muted-2); }
-
-/* --------------------------------------------------------------------------
-   Mobile: a slim docked bar. Collapsed it is one row tall; expanded it grows
-   upward but stays under 40vh and scrolls its own list.
-   -------------------------------------------------------------------------- */
-@media (max-width: 760px) {
-  .player {
-    top: auto; bottom: 0; left: 0; right: 0;
-    transform: none;
-    flex-direction: column;
-    align-items: stretch;
-    padding-bottom: env(safe-area-inset-bottom);
-    background: rgba(6, 12, 21, .96);
-    border-top: 1px solid var(--line-2);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-  }
-
-  .player-tab {
-    order: 1;
-    flex-direction: row;
-    justify-content: space-between;
-    align-self: stretch;
-    gap: 12px;
-    padding: 11px 16px;
-    border: 0;
-    border-bottom: 1px solid transparent;
-    background: none;
-    clip-path: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-  .player-tab-label { writing-mode: horizontal-tb; letter-spacing: .24em; color: var(--muted); }
-  .player-tab::after {
-    content: '⌃';
-    margin-left: auto;
-    font-size: 13px;
-    color: var(--muted-2);
-    transition: transform .3s var(--ease), color .3s var(--ease);
-  }
-  .player[data-expanded='true'] .player-tab::after { transform: rotate(180deg); color: var(--player-tint); }
-  .player[data-expanded='true'] .player-tab { border-bottom-color: var(--line); }
-
-  .player-panel {
-    order: 2;
-    width: 100%;
-    gap: 9px;
-    max-height: 0;
-    padding: 0 16px;
-    overflow: hidden;
-    border: 0;
-    clip-path: none;
-    box-shadow: none;
-    transform: none;
-    opacity: 1;
-    visibility: visible;
-    background: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    transition: max-height .42s var(--ease), padding .42s var(--ease);
-  }
-  /* A phone never docks to an edge, so every desktop dock rule is neutralised
-     here: no inline placement, no retraction, no notched handle. The script
-     drops its inline left/top/order writes when the bar is in this mode, so a
-     resize from a desktop window cannot leave stale coordinates on the bar. */
-  .player.is-placed {
-    left: 0; right: 0; top: auto; bottom: 0;
-    transform: none;
-    flex-direction: column;
-  }
-  .player[data-mini='hidden'] .player-panel,
-  .player[data-side='right'] .player-panel,
-  .player[data-side='left'] .player-panel { transform: none; }
-  .player[data-side='right'] .player-tab,
-  .player[data-side='left'] .player-tab {
-    border: 0; border-bottom: 1px solid transparent;
-    clip-path: none;
-  }
-  .player[data-expanded='true'] .player-panel {
-    max-height: 38vh;
-    padding: 12px 16px 14px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-  .player-panel::before { display: none; }
-
-  .player-main { grid-template-columns: 46px minmax(0, 1fr); gap: 10px; }
-  .player-art { width: 46px; height: 46px; }
-  .player-disc { width: 28px; height: 28px; }
-  .player-title { font-size: 13.5px; -webkit-line-clamp: 1; }
-  .player-artist { font-size: var(--font-caption); }
-  .player-controls { gap: 20px; }
-  .player-controls button { width: 40px; height: 40px; }
-  .player-controls #player-play { width: 46px; height: 46px; }
-  .player-list { max-height: none; }
-  .player-mode[data-label]::after { display: none; }
-}
-
-/* Very short landscape phones: cap the drawer harder */
-@media (max-width: 760px) and (max-height: 460px) {
-  .player[data-expanded='true'] .player-panel { max-height: 46vh; }
-  .player-list { display: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .player-panel { transition: none; }
-  .player-disc, .player-eq i, .player.is-pinged .player-tab { animation: none !important; }
-}
-
-
-/* Keep the soundtrack's dark surface legible in daylight mode. */
 [data-theme=light] .player {
-  --cyan:#62e8fc;--lime:#c6ff52;--text-hi:#f4faff;--text:#ebf3fa;
-  --muted:#c5d5e4;--muted-2:#a7bcd0;--line:#19384a;--line-2:#2c526d;--ghost:#162636;
+  --accent:color-mix(in srgb, var(--track) 34%, #072335);
+  --wash:color-mix(in srgb, var(--track) 12%, #f4fbff);
+  --border:color-mix(in srgb, var(--accent) 35%, #effbff);
+  --button:linear-gradient(135deg,var(--accent), #0b4055);
+  --ink:white;
+}
+.player.is-placed {right:auto}
+.player.is-dragging {z-index:500}
+.player svg {display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.85;pointer-events:none}
+.player button {display:flex;align-items:center;justify-content:center;color:inherit;min-height:44px;min-width:44px;border-radius:14px}
+@media (hover:hover) {
+  .player button:hover {color:var(--accent);background:var(--ghost)}
+}
+.player button:focus-visible {outline-offset:-2px}
+.player-strip,.player-panel,.player-preview,.player-notice {
+  background:var(--surface);
+  border:1px solid var(--border);
+  box-shadow:0 12px 34px #01142326,0 0 21px color-mix(in srgb,var(--track) 8%,transparent);
+}
+.player-strip {position:relative;width:var(--rail);display:flex;align-items:center;flex-direction:column;padding:7px 0 3px;gap:2px;border-radius:24px}
+.player[data-flush=true][data-side=right] .player-strip {border-right:none;border-radius:22px 0 0 22px}
+.player[data-flush=true][data-side=left] .player-strip {border-left:none;border-radius:0 22px 22px 0}
+.player .player-start {position:relative;isolation:isolate;width:48px;height:48px;border-radius:50%;transition:transform .2s var(--ease)}
+.player #player-quick {width:44px;height:44px}
+.player .player-start::before {
+  content:"";position:absolute;inset:3px;z-index:-1;border-radius:50%;
+  background:var(--button);box-shadow:0 2px 15px color-mix(in srgb,var(--track) 24%,transparent),inset 0 1px 2px #ffffff45;
+}
+.player .player-start,.player .player-start:hover {color:var(--ink);background:none}
+@media (hover:hover) {
+  .player .player-start:hover {transform:scale(1.065)}
+}
+.player .player-start:active {transform:scale(.94)}
+.player .player-start:focus-visible {outline-offset:0}
+.player .player-start svg,.player .player-skip svg {fill:currentColor;stroke:none}
+.player .player-start svg {width:23px;height:23px}
+.player .pause-icon,.player .player-muted,.player .player-one {display:none}
+.player:is([data-state=playing],[data-state=loading]) .pause-icon,
+.player [aria-pressed=true] :is(.player-muted,.player-one) {display:inline}
+.player:is([data-state=playing],[data-state=loading]) .play-icon,
+.player [aria-pressed=true] .player-loud {display:none}
+.player #player-quick::after {
+  content:"";position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(var(--accent) var(--played,0%),transparent 0);
+  mask:radial-gradient(closest-side, transparent 89%, black 93%);
+}
+.player[data-state=loading] #player-quick::after {background:conic-gradient(transparent 15%,var(--accent));animation:spin .9s linear infinite}
+.player[data-state=blocked] #player-quick::before {animation:player-invite 1.9s ease-out 2}
+@keyframes player-invite {
+  from {box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 45%,transparent)}
+  to {box-shadow:0 0 0 13px transparent}
+}
+
+.player .player-tab {flex-direction:column;gap:6px;padding:6px 0;cursor:grab;touch-action:none;outline-offset:0}
+.player.is-dragging .player-tab {cursor:grabbing}
+.player-label {font-size:.93rem;font-weight:650;letter-spacing:.025em}
+.player .player-queue {width:20px;height:20px;color:var(--accent)}
+.player .player-chevron,.player #player-skip {display:none}
+.player-eq {display:inline-flex;gap:3px;align-items:center;justify-content:center;height:19px;color:var(--accent)}
+.player-eq i {height:17px;width:2.5px;border-radius:6px;background:currentColor;transform:scaleY(.34)}
+.player-eq i:nth-child(2) {transform:scaleY(.77);animation-delay:-.51s}
+.player-eq i:nth-child(3) {transform:scaleY(.5);animation-delay:-.2s}
+.player-eq i:nth-child(4) {transform:scaleY(.94);animation-delay:-.65s}
+.player-eq i:nth-child(5) {animation-delay:-.38s}
+.player[data-state=playing] .player-eq i {animation-name:player-level;animation-duration:.78s;animation-iteration-count:infinite;animation-timing-function:ease-in-out}
+@keyframes player-level {0%,100%{transform:scaleY(.25)} 36%{transform:scaleY(1)} 73%{transform:scaleY(.48)}}
+
+.player-preview {display:flex;align-items:center;gap:11px;text-align:left;min-width:0;color:var(--text-hi)}
+.player-info {display:flex;flex-direction:column;align-items:flex-start;min-width:0;gap:2px}
+.player-caption {display:flex;align-items:center;gap:6px;color:var(--accent);font-size:var(--font-caption);font-weight:550}
+.player-caption .player-eq {height:14px;gap:2px}
+.player-caption .player-eq i {width:2px;height:13px}
+.player-current {max-width:100%;font-size:.98rem;font-weight:640;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.player-cover {
+  position:relative;isolation:isolate;flex:none;width:46px;aspect-ratio:1;border-radius:50%;
+  background:
+    repeating-radial-gradient(closest-side,transparent 0 8%,#bce7ff24 9% 10%,transparent 12%),
+    conic-gradient(from 5deg,#0d2032,#356177 15%,#08111e 28%,#10293e,#08111e 46%,#3c5e78 66%,#040d19 78%,#0d2032);
+  box-shadow:0 2px 10px #01091d44,inset 0 0 0 2px #071628,0 0 0 1px var(--border);
+  animation:spin 10s linear infinite paused;
+}
+.player-cover::before {
+  content:"";position:absolute;inset:22%;border-radius:inherit;
+  background:var(--cover) center / cover,conic-gradient(from 30deg,var(--track),#3597ff,#8457dd,var(--track),#d4ffde,var(--track));
+  box-shadow:0 0 0 2px #081421;
+}
+.player-cover::after {content:"";position:absolute;inset:45%;border-radius:50%;background:#041421;box-shadow:0 0 0 1px #f9ffff99}
+.player.has-cover .player-cover::before {inset:12%}
+.player.has-cover .player-cover::after {display:none}
+.player[data-state=playing] .player-cover {animation-play-state:running}
+.player-panel,.player-notice,.player-preview {position:absolute;right:calc(100% + 10px);border-radius:18px}
+.player[data-side=left] :is(.player-panel,.player-notice,.player-preview) {right:auto;left:calc(100% + 10px)}
+.player-notice {bottom:calc(100% + 8px);font-size:.875rem;width:max-content;max-width:calc(100vw - 20px);padding:10px 14px}
+.player-notice:empty {display:none}
+.player[data-dock=edge] .player-preview {
+  padding:12px 15px;width:max-content;max-width:312px;top:50%;pointer-events:none;
+  transform:translate(0,-45%);opacity:0;visibility:hidden;
+  transition:transform .25s var(--ease),opacity .2s,visibility .2s;
+}
+.player[data-dock=edge][data-expanded=false]:not(.is-dragging) .player-strip:is(:hover,:has(:focus-visible)) .player-preview {
+  opacity:1;transform:translate(0,-50%);visibility:visible;
+}
+
+/* Track details and controls stay scrollable even on a landscape phone. */
+.player-panel {
+  top:var(--drawer-y,0);padding:12px 18px 16px;width:min(340px,50vw - 48px);
+  max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain;
+  visibility:hidden;opacity:0;pointer-events:none;
+  transform:translateY(6px) scale(.98);transform-origin:right center;
+  transition:opacity .18s,transform .24s var(--ease),visibility .24s;
+}
+.player[data-expanded=true] .player-panel {opacity:1;visibility:visible;transform:none;pointer-events:auto}
+.player[data-side=left] .player-panel {transform-origin:left center}
+.player-head,.player-main,.player-options,.player-controls,.player-level {display:flex;align-items:center;gap:10px}
+.player-head {margin:-4px -8px 6px 0;font-size:.96rem;font-weight:650}
+.player-number {font:500 .8rem var(--font-mono);color:var(--accent)}
+.player #player-collapse {margin-left:auto;color:var(--muted)}
+.player-main {gap:14px;margin:8px 0 12px}
+.player-main .player-cover {width:62px}
+.player-copy {min-width:0}
+.player-title {font-weight:680;font-size:1.08rem;overflow-wrap:anywhere}
+.player-artist {margin-top:4px;color:var(--muted);font-size:.86rem}
+.player-progress {display:grid;grid-template-columns:4ch minmax(0,1fr) 4ch;align-items:center;gap:11px;font:500 .83rem var(--font-mono);color:var(--muted)}
+.player input[type=range] {
+  --fill:var(--played);
+  width:100%;margin:0;min-width:0;appearance:none;height:32px;border:0;cursor:pointer;
+  background:linear-gradient(to right,var(--accent) var(--fill),var(--edge) var(--fill)) center/100% 4px no-repeat;
+  touch-action:pan-y;border-radius:4px;
+}
+.player input[type=range]::-webkit-slider-thumb {appearance:none;width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--ghost)}
+.player input[type=range]::-moz-range-thumb {width:12px;height:12px;border:0;border-radius:50%;background:var(--accent)}
+.player input[type=range]:disabled {opacity:.5;cursor:default}
+.player input[type=range]:disabled::-webkit-slider-thumb {visibility:hidden}
+.player .player-level input {--fill:var(--level)}
+.player-controls {justify-content:space-between;gap:4px;margin:3px 0 5px}
+.player-controls #player-prev svg {transform:rotate(180deg)}
+.player-controls :is(#player-mute,#player-mode) {color:var(--muted)}
+.player-controls :is(#player-mute,#player-mode)[aria-pressed=true] {background:var(--ghost);color:var(--accent)}
+.player-options {color:var(--muted);font-size:.875rem;gap:20px}
+.player-level {flex:1;min-width:0;white-space:nowrap}
+.player #player-auto {margin-left:auto;gap:8px;white-space:nowrap}
+#player-auto span {display:flex;width:32px;height:18px;padding:3px;border-radius:10px;background:var(--muted-2);transition:background .2s}
+#player-auto span::before {content:"";width:12px;height:12px;background:var(--panel-solid);border-radius:50%;transition:transform .2s}
+#player-auto[aria-checked=true] span {background:var(--accent)}
+#player-auto[aria-checked=true] span::before {transform:translateX(14px)}
+.player-list {list-style:none;margin:4px 0 0;padding:9px 0 0;border-top:1px solid var(--line)}
+.player-list button {width:100%;justify-content:flex-start;gap:12px;text-align:left;padding:6px 10px;color:var(--muted);font-size:.93rem;border-radius:10px}
+.player-list button::before {content:attr(data-index);font:500 .82rem var(--font-mono);opacity:.88}
+.player-list [aria-current=true] {background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);font-weight:600}
+.player-list [aria-current=true]::after {content:"";display:block;flex:none;margin-left:auto;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+@media (max-width:760px), (pointer:coarse) and (max-height:500px) {
+  :root {--player-height:calc(66px + env(safe-area-inset-bottom))}
+  html:has(.player:not([hidden])) {scroll-padding-bottom:calc(var(--player-height) + 10px)}
+  body:has(.player:not([hidden])) {padding-bottom:var(--player-height)}
+  #apply-update {bottom:calc(var(--player-height) + 10px)}
+  #status {bottom:calc(var(--player-height) + 65px)}
+  .player {inset:auto 0 0;display:flex;flex-direction:column}
+  .player-strip {
+    width:100%;height:var(--player-height);flex-direction:row;gap:6px;border-width:1px 0 0;border-radius:0;
+    padding:0 max(12px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px,env(safe-area-inset-left));
+    box-shadow:0 -8px 32px #01091c15;
+  }
+  .player-strip::after {content:"";position:absolute;left:0;top:-1px;height:2px;width:var(--played);background:var(--accent)}
+  .player .player-tab {
+    order:-1;min-width:0;flex:1;flex-direction:row;justify-content:flex-start;
+    padding:0;height:100%;gap:6px;cursor:pointer;touch-action:manipulation;
+  }
+  .player .player-tab:hover {background:none}
+  .player-preview {position:static;background:none;box-shadow:none;border:none;flex:0 1 auto}
+  .player-tab>.player-eq,.player .player-label,.player .player-queue,#player-quick::after {display:none}
+  .player .player-chevron {display:block;flex:none;width:17px;height:17px;color:var(--muted);transition:transform .25s}
+  .player #player-skip {display:flex}
+  .player[data-expanded=true] .player-strip {border-color:transparent;box-shadow:none}
+  .player[data-expanded=true] .player-strip::after {display:none}
+  .player[data-expanded=true] .player-chevron {transform:rotate(180deg)}
+  .player[data-expanded=true] :is(#player-skip,#player-quick) {display:none}
+  .player[data-expanded=true] .player-tab {justify-content:space-between}
+  .player-panel {
+    position:relative;inset:auto;width:100%;max-height:0;
+    border:0;border-radius:0;padding:0 max(var(--gutter),env(safe-area-inset-right)) 0 max(var(--gutter),env(safe-area-inset-left));
+    background:var(--panel-solid);box-shadow:inset 0 1px var(--line);transform:none;
+    transition:opacity .16s,max-height .26s var(--ease),padding-block .26s var(--ease),visibility .26s;
+  }
+  .player[data-expanded=true] {box-shadow:0 -20px 42px #01081b40}
+  .player[data-expanded=true] .player-panel {max-height:min(368px,54dvh);padding-block:3px calc(10px + env(safe-area-inset-bottom))}
+  .player[data-expanded=true] .player-strip {height:66px;padding-bottom:0}
+  .player-head,.player-main {display:none}
+  .player-panel>* {margin-inline:auto;max-width:460px}
+  .player-notice {right:10px;bottom:calc(100% + 10px)}
+  .player-controls {padding-inline:2px}
+}
+/* In landscape, keep the queue beside the transport rather than below the fold. */
+@media (min-width:610px) and (max-width:760px) and (max-height:500px),
+       (min-width:610px) and (pointer:coarse) and (max-height:500px) {
+  .player-panel {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    grid-template-rows:auto auto auto;column-gap:28px;align-items:center;
+  }
+  .player-panel>* {max-width:none;width:100%}
+  .player-list {grid-area:1/2/4/3;margin:0;border:0;padding:0}
+  .player-list button {font-size:.875rem;gap:8px;padding-inline:6px}
+  .player-controls {margin-block:2px}
+}
+@media (max-width:350px) {
+  .player-strip {padding-inline:10px;gap:2px}
+  .player-preview {gap:8px}
+  .player-cover {width:38px}
+  .player-current {font-size:.9rem}
+  .player-options {gap:12px}
+  .player-list button {padding-inline:6px;gap:8px;font-size:.88rem}
+}
+@media (prefers-reduced-motion:reduce) {
+  .player *, .player *::before, .player *::after {animation:none!important;transition:none!important}
 }

@@ -24,7 +24,7 @@ const check = (name, ok, detail) => results.push({ name, ok: Boolean(ok), detail
 
 async function main() {
   const chrome = spawn(CHROME, [
-    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--no-first-run',
     `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
     '--window-size=1440,900', 'about:blank',
   ], { stdio: 'ignore' });

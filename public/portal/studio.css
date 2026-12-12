@@ -51,7 +51,7 @@
 .update {align-items:baseline;font-size:.95rem;padding:13px 0}
 .update:first-of-type {margin-top:14px}
 .about {display:flex;align-items:center;gap:28px}
-.about .identity {width:clamp(74px,10vw,112px);height:auto;border-radius:24%;box-shadow:0 0 34px #40ccf835}
+.about .identity {width:clamp(80px,10vw,116px);height:auto;box-shadow:0 0 35px #40ccf82e,0 8px 24px #3934a324}
 .about h1 {font-size:clamp(1.7rem,3vw,2.5rem)}
 @media(max-width:1000px) {
   .work-grid {gap:14px}

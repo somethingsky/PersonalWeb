@@ -12,7 +12,7 @@
 //   * the handle always keeps a reachable hit target inside the viewport
 //   * sweeping the pointer reveals the mini window but does NOT open the panel
 //   * only a press opens the full drawer, which must land fully on screen
-//   * dragging snaps flush to the nearer edge and leaves an 18px nub
+//   * the label and play button stay fully visible on either edge, even with a scrollbar
 //   * a dock parked mid-screen stays fully drawn (it has no edge to tuck into)
 //   * the saved position survives a reload
 const { spawn } = require('node:child_process');
@@ -33,7 +33,7 @@ const check = (name, ok, detail) => results.push({ name, ok: Boolean(ok), detail
 
 async function main() {
   const chrome = spawn(CHROME, [
-    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+    '--headless=new', '--disable-gpu', '--mute-audio', '--no-first-run',
     `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
     `--window-size=${W},${H}`, 'about:blank',
   ], { stdio: 'ignore' });
@@ -106,15 +106,21 @@ async function main() {
     const d = document.getElementById('player-panel');
     const tr = t.getBoundingClientRect();
     const dr = d.getBoundingClientRect();
-    const vw = window.innerWidth, vh = window.innerHeight;
+    const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    const quick = document.getElementById('player-quick').getBoundingClientRect();
+    const label = document.querySelector('.player-label');
     return {
       side: p.dataset.side || null, flush: p.dataset.flush || null,
-      mini: p.dataset.mini || null, expanded: p.dataset.expanded === 'true',
+      mini: getComputedStyle(document.querySelector('.player-preview')).visibility,
+      expanded: p.dataset.expanded === 'true',
+      quickVisible: quick.left >= 0 && quick.right <= vw && quick.width >= 44 && quick.height >= 44,
+      label: label.innerText,
       tab: [Math.round(tr.left), Math.round(tr.right), Math.round(tr.top), Math.round(tr.bottom)],
       drawer: [Math.round(dr.left), Math.round(dr.right), Math.round(dr.top), Math.round(dr.bottom)],
       tabVisibleW: Math.round(Math.min(tr.right, vw) - Math.max(tr.left, 0)),
       tabVisibleH: Math.round(Math.min(tr.bottom, vh) - Math.max(tr.top, 0)),
-      drawerInside: dr.left >= -0.5 && dr.right <= vw + 0.5 && dr.top >= -0.5 && dr.bottom <= vh + 0.5,
+      drawerInside: getComputedStyle(d).visibility === 'visible' && !d.inert &&
+        dr.left >= -0.5 && dr.right <= vw + 0.5 && dr.top >= -0.5 && dr.bottom <= vh + 0.5,
       tabInsideY: tr.top >= -0.5 && tr.bottom <= vh + 0.5,
       stored: localStorage.getItem('signal:player-pos'),
     };
@@ -167,7 +173,7 @@ async function main() {
 
   // 1. At rest the handle must be reachable and the drawer must not cover the page.
   let s = await state();
-  check('rest: handle keeps a hit target', s.tabVisibleW >= 10, JSON.stringify(s.tab));
+  check('rest: visible play button and music label', s.quickVisible && s.label === '音乐' && s.tabVisibleW >= 44, JSON.stringify(s.tab));
   const rc = await grab();
   check('rest: the point over the handle hits the handle', (await hit(rc.x, rc.y)) === 'handle', `${rc.x},${rc.y}`);
   check('rest: drawer is withdrawn, not parked over the page', !s.expanded && !s.drawerInside, JSON.stringify(s.drawer));
@@ -175,7 +181,7 @@ async function main() {
   // 2. A sweep reveals the mini window and must NOT open the panel.
   await sweepOnto(rc);
   s = await state();
-  check('hover: the mini window slides out', s.mini === 'shown', `mini=${s.mini}`);
+  check('hover: the mini window slides out', s.mini === 'visible', `mini=${s.mini}`);
   check('hover: the panel stays closed', s.expanded === false, `expanded=${s.expanded}`);
   check('hover: the whole handle is inside the viewport', s.tabVisibleW >= 30, `visibleWidth=${s.tabVisibleW}`);
 
@@ -193,7 +199,7 @@ async function main() {
   s = await state();
   check('click again: the player closes', s.expanded === false, `expanded=${s.expanded}`);
 
-  // 5. Drag to the left edge: snaps flush, tucks to a nub once the pointer leaves.
+  // 5. Drag to the left edge. Only the song preview should retract.
   await dragTo(6, Math.round(H / 2));
   s = await state();
   check('drag left: snaps flush to the left edge', s.side === 'left' && s.flush === 'true',
@@ -202,8 +208,8 @@ async function main() {
   await move(Math.round(W / 2), Math.round(H / 2));
   await sleep(1000);
   s = await state();
-  check('drag left: tucks to an 18px nub when the pointer leaves',
-    s.mini === 'hidden' && s.tabVisibleW >= 15 && s.tabVisibleW <= 20,
+  check('drag left: music controls stay visible when the pointer leaves',
+    s.mini === 'hidden' && s.quickVisible && s.tabVisibleW >= 44,
     `mini=${s.mini} visibleWidth=${s.tabVisibleW}`);
 
   // 6. The left edge behaves exactly like the right one for hover and press.
@@ -211,7 +217,7 @@ async function main() {
   check('drag left: the handle is hit-testable', (await hit(lc.x, lc.y)) === 'handle', `${lc.x},${lc.y}`);
   await sweepOnto(lc);
   s = await state();
-  check('drag left: hover reveals the mini window', s.mini === 'shown', `mini=${s.mini}`);
+  check('drag left: hover reveals the mini window', s.mini === 'visible', `mini=${s.mini}`);
   await press(lc);
   s = await state();
   check('drag left: a press opens the drawer', s.expanded === true, `expanded=${s.expanded}`);
@@ -220,15 +226,15 @@ async function main() {
   await move(Math.round(W / 2), Math.round(H / 2));
 
   // 7. Drag to the right edge.
-  await dragTo(W - 6, Math.round(H / 2));
+  await dragTo((await evalJs('document.documentElement.clientWidth')) - 6, Math.round(H / 2));
   s = await state();
   check('drag right: snaps flush to the right edge', s.side === 'right' && s.flush === 'true',
     `side=${s.side} flush=${s.flush} tab=${s.tab}`);
   await move(Math.round(W / 2), Math.round(H / 2));
   await sleep(1000);
   s = await state();
-  check('drag right: tucks to an 18px nub when the pointer leaves',
-    s.mini === 'hidden' && s.tabVisibleW >= 15 && s.tabVisibleW <= 20,
+  check('drag right: music controls stay visible when the pointer leaves',
+    s.mini === 'hidden' && s.quickVisible && s.tabVisibleW >= 44,
     `mini=${s.mini} visibleWidth=${s.tabVisibleW}`);
 
   // 8. A dock parked mid-screen has no edge to hide behind: it stays fully drawn.
