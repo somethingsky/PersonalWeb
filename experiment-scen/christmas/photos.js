@@ -88,6 +88,8 @@ export function createPhotos(scene, anisotropy) {
   const auraTexture = new THREE.CanvasTexture(canvas);
   const frames = characters.map(character => makePhoto(character, geometry, edge, auraTexture, anisotropy));
   const meshes = frames.map(photo => photo.frame);
+  const sightlines = frames.map(() => ({center:new THREE.Vector3(), halfWidth:0, halfHeight:0}));
+  const center = new THREE.Vector3();
   scene.add(...meshes);
   const hits = [];
   const near = new THREE.Vector3();
@@ -101,6 +103,7 @@ export function createPhotos(scene, anisotropy) {
   let lastSelected=-1;
   return {
     count:frames.length,
+    sightlines,
     name:index=>frames[index].name,
     get zoom() { return zoomGoal; },
     setZoom(value) { zoomGoal = THREE.MathUtils.clamp(value, 1, 1.40); },
@@ -123,9 +126,13 @@ export function createPhotos(scene, anisotropy) {
       slideY = reduced ? 0 : THREE.MathUtils.damp(slideY, slideGoalY, 23, delta);
       magnification = reduced ? zoomGoal : THREE.MathUtils.damp(magnification, zoomGoal, 18, delta);
       const narrow = camera.aspect < .85;
-      const maxRadius = 15 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
-      const xRadius = Math.min(narrow ? 2.4 : 3.25, maxRadius * .62);
-      const spread = Math.min(narrow ? 1.04 : 2.45, maxRadius * .22);
+      // Offset neighbours in both axes. Scale the orbit in the camera plane before
+      // applying depth so the back and front arcs cannot collapse into one column.
+      center.set(0, 4.12, 0).applyMatrix4(camera.matrixWorldInverse);
+      const maxRadius = -center.z / camera.projectionMatrix.elements[0];
+      const xRadius = Math.min(narrow ? 2.52 + .92*expanded : 3.12 + 2.14*expanded,
+        maxRadius * (.64 + .13*expanded));
+      const yRadius = 2.12 + .32*expanded;
       near.set(0, 0, -5.35).applyMatrix4(camera.matrixWorld);
       right.set(1,0,0).applyQuaternion(camera.quaternion);
       up.set(0,1,0).applyQuaternion(camera.quaternion);
@@ -151,18 +158,22 @@ export function createPhotos(scene, anisotropy) {
         const highlight = index === hovering && !focused ? 1 : 0;
         photo.hover = reduced ? highlight : THREE.MathUtils.damp(photo.hover,highlight,8,delta);
         const angle = index / frames.length * Math.PI * 2 - yaw + time * .14 + expanded * .55;
-        const band = Math.floor(index / 2);
-        const orbitX = Math.cos(angle) * (xRadius + expanded * spread);
+        const orbitX = Math.cos(angle) * xRadius * (.98+.045*Math.cos(time*.49+index));
         if (focusChanged) photo.flightSide = orbitX < 0 ? -1 : 1;
-        const orbitY = (narrow ? 2.2 : 1.95) + band * 1.76 + Math.sin(time * .8 + index * 2) * .22;
-        const orbitZ = Math.sin(angle) * (1.55 + expanded * 1.3);
-        orbit.set(orbitX,orbitY,orbitZ);
+        const orbitY = Math.sin(angle)*yRadius + .13*Math.sin(time*.79+index*2);
+        // The lower coils project farther toward the camera. Keep the paper just
+        // in front of the wire even as a frame turns from the far side to the near side.
+        const depthPhase = Math.sin(2*angle+index*.54);
+        const orbitZ = Math.min(-center.z-6.1, 3.29 - Math.sin(angle)*1.05 + .40*expanded + .67*depthPhase);
+        const perspective = 1 + orbitZ / center.z;
+        orbit.set(orbitX*perspective, (center.y+orbitY)*perspective, center.z+orbitZ).applyMatrix4(camera.matrixWorld);
         if (focused) tilt.set(slideY * .20, slideX * .33, -slideX * .24);
         else tilt.set(Math.sin(angle)*.09,Math.sin(angle+.45)*.27,Math.cos(angle+index)*.16);
         roll.setFromEuler(tilt);
         rotation.copy(camera.quaternion).multiply(roll);
         const destination = focused ? near : orbit;
-        const scale = focused ? largeScale : .65 + expanded*.13 + photo.hover*.14;
+        const scale = focused ? largeScale : perspective * Math.min(
+          (.65 + expanded*.13 + photo.hover*.14)*(1+.10*depthPhase), maxRadius * .235);
         const moving = Math.max(0,delta-photo.delay);
         photo.delay = Math.max(0,photo.delay-delta);
         photo.progress = reduced ? 1 : Math.min(1,photo.progress+moving/(focused?1.18:.92));
@@ -180,6 +191,10 @@ export function createPhotos(scene, anisotropy) {
         frame.scale.setScalar(THREE.MathUtils.lerp(photo.fromScale,scale,t));
         photo.aura.material.opacity = photo.hover*.66+(focused?t*.46:rest*.3);
         frame.updateMatrixWorld();
+        const view = sightlines[index];
+        view.center.copy(frame.position).applyMatrix4(camera.matrixWorldInverse);
+        view.halfWidth = frame.scale.x*.87;
+        view.halfHeight = frame.scale.x*1.07;
       }
       lastSelected=selected;
     },

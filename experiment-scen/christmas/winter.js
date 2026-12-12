@@ -8,6 +8,19 @@ const countdown = document.querySelector('#countdown');
 const music = document.querySelector('#music');
 const audio = document.querySelector('#soundtrack');
 const musicStatus = document.querySelector('#music-status');
+const musicCue = document.querySelector('#music-cue');
+let cueTimer, hasSeenCue = false;
+function updateCue() {
+  const eligible = expanded && selected < 0 && audio.paused && !reduced.matches && musicStatus.hidden;
+  if (!eligible) {
+    clearTimeout(cueTimer);
+    musicCue.hidden = true;
+  } else if (!hasSeenCue) {
+    hasSeenCue = true;
+    musicCue.hidden = false;
+    cueTimer = setTimeout(() => { musicCue.hidden = true; }, 4400);
+  }
+}
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const coarsePointer = matchMedia('(pointer: coarse)');
 const winter = stage.closest('.winter');
@@ -35,6 +48,7 @@ setInterval(updateCountdown, 1000);
 const soundtrack = winterMusic(audio);
 function updateMusicButton() {
   const playing = !audio.paused;
+  if (playing) hasSeenCue = true;
   music.setAttribute('aria-pressed', String(playing));
   music.setAttribute('aria-label', playing ? '暂停音乐' : '播放音乐');
   music.title = (playing ? '暂停' : '播放') + ' Sinos de Natal';
@@ -42,9 +56,9 @@ function updateMusicButton() {
   if (scene) renderHint();
 }
 function showMusicError() {
-  updateMusicButton();
   musicStatus.textContent = '暂时无法播放 Sinos de Natal';
   musicStatus.hidden = false;
+  updateMusicButton();
 }
 audio.addEventListener('play', updateMusicButton);
 audio.addEventListener('pause', updateMusicButton);
@@ -115,6 +129,7 @@ const nextButton = document.querySelector('#next');
 const closeButton = document.querySelector('#close-photo');
 
 function renderHint() {
+  updateCue();
   if (selected >= 0) {
     const guide = touchInput ? '左右划换片 · 双指缩放 · 下划收起' : '用右侧箭头切换，点相框或空白处关闭';
     hint.textContent = scene.photoName(selected) + ' · ' + (selected + 1) + ' / ' + scene.photoCount + ' · ' + guide;
@@ -126,7 +141,12 @@ function renderHint() {
       '点相框看照片',
     ];
     if (expanded && !reduced.matches) controls.push(touchInput ? '轻划礼物或彩球' : '掠过礼物和彩球');
-    hint.textContent = controls.join(' · ');
+    hint.replaceChildren();
+    for (const label of controls) {
+      const action = document.createElement('span');
+      action.textContent = label;
+      hint.append(action);
+    }
   }
 }
 
@@ -134,6 +154,7 @@ function renderState() {
   scene.setState(expanded, selected);
   navigation.hidden = selected < 0;
   stage.setAttribute('aria-pressed', String(expanded));
+  stage.setAttribute('aria-label', expanded ? '聚合圣诞树' : '散开圣诞树');
   renderHint();
 }
 

@@ -64,13 +64,35 @@ export function createStar(texture) {
     depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   const model = new THREE.Group().add(star, rim, halo);
+  const wave = new THREE.Sprite(new THREE.SpriteMaterial({
+    map:texture, color:0xffdc8d, transparent:true, depthTest:false, depthWrite:false,
+    blending:THREE.AdditiveBlending,
+  }));
+  model.add(wave);
   model.position.y = 8.68;
-  model.rotation.set(-.055, -.29, -.045);
+  model.rotation.order = 'YXZ';
+  let phase = 0, facing = 0, rest = 0, wasTurning = false;
 
   return {
     model,
-    draw(time, settled, flash, relight, turn, musicPulse) {
-      model.rotation.y = -.29 + turn;
+    draw(time, settled, flash, relight, yaw, musicPulse, delta, turning, relightAge) {
+      // Spend most of each revolution showing the facets, quickly crossing the narrow edge.
+      // Cancel parent yaw so that pausing or orbiting the tree never strands the star edge-on.
+      const spinning = turning && (settled < .98 || relightAge > 2.7);
+      if (spinning) {
+        if (!wasTurning) phase = rest;
+        phase += delta * .37;
+        facing = THREE.MathUtils.damp(facing, phase - .36 * Math.sin(2*phase), 15, delta);
+      } else {
+        if (wasTurning) rest = Math.round(facing / Math.PI) * Math.PI;
+        facing = THREE.MathUtils.damp(facing, rest, 8.2, delta);
+      }
+      wasTurning = spinning;
+      model.rotation.set(-.055, facing - yaw, -.045);
+      const bloom = THREE.MathUtils.clamp((relightAge - .12) / 1.12, 0, 1);
+      wave.visible = bloom > 0 && bloom < 1;
+      wave.scale.setScalar(1.7 + 4.1 * (1 - (1-bloom)**2));
+      wave.material.opacity = .31 * Math.sin(Math.PI * bloom) * (1-bloom);
       const beat = THREE.MathUtils.smoothstep(musicPulse, .07, .37);
       halo.scale.setScalar(1.62 + .26 * settled + flash * .72 + relight * .68 + beat * 1.06);
       halo.material.opacity = Math.min(.83, .16 + .15 * settled + .027 * Math.sin(time * 1.5) + relight * .21 + beat * .37);

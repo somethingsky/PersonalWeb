@@ -26,8 +26,11 @@ const vertexShader = `
     bool willow = style == 1.;
     bool ring = style == 2.;
     float seed = abs(variation.x);
-    float burn = (willow ? 1.85 : 1.28) + .58 * variation.y;
+    bool second = !comet && !ring && variation.z > .79;
+    float burn = (willow ? 1.85 : 1.28) + .58 * variation.y + .18*seed;
+    if (second) burn = 1.12 + .40*seed;
     float t = age - rise - .045 * seed;
+    if (second) t -= .42;
     ribbon = position.xy;
     if ((comet && age > rise) || (!comet && (t <= 0. || t >= burn))) {
       gl_Position = vec4(2., 2., 0., 1.);
@@ -56,9 +59,9 @@ const vertexShader = `
         direction.y = direction.y * .72 + .32;
       }
       direction.xy = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * direction.xy;
-      float speed = (ring ? 1.78 : 1.48 + .49 * seed) * (inner ? .54 : 1.);
+      float speed = (ring ? 1.78 : 1.48 + .49 * seed) * (inner ? .54 : second ? .86 : 1.);
       float drag = willow ? 1.52 : 1.30;
-      float fall = willow ? .32 : ring ? .11 : .18;
+      float fall = (willow ? .35 : ring ? .13 : .22) + .07*seed;
       float lengthOfTail = min(t, (willow ? .68 : .34) * (.73 + .45 * seed));
       float when = max(0., t - tail * lengthOfTail);
       vec3 velocity = direction * speed;
@@ -66,14 +69,17 @@ const vertexShader = `
       float size = min(radius, aspect * .185);
       head = flight(when, velocity, drag, fall, wind) * size;
       ahead = flight(when + .012, velocity, drag, fall, wind) * size - head;
+      if (second) head += vec2(.09,.12)*size;
       halfWidth = (1.18 + .85 * seed + .68 * exp(-7. * tail)) * pixel;
       float life = t / burn;
       float glitter = .55 + .45 * sin(t * (11. + 9. * seed) + seed * 64.);
       intensity = smoothstep(0., .075, t) * (1. - smoothstep(.52, 1., life));
       intensity *= mix(1., glitter, smoothstep(.34, .83, life));
-      color = mix(primary, secondary, inner ? .95 : .33 * variation.z);
+      color = mix(primary, secondary, inner || second ? .95 : .33 * variation.z);
       color = mix(color, vec3(1., .87, .64), .53 * exp(-5.2 * t));
       ember = smoothstep(.24, .88, life) * (.3 + .7 * seed);
+      color = mix(color,vec3(1.,.48,.13),.75*ember);
+      intensity += .12*ember*(1.-smoothstep(.80,1.,life));
     }
     vec2 tangent = ahead / max(length(ahead), .000001);
     vec2 normal = vec2(-tangent.y, tangent.x);
@@ -213,7 +219,7 @@ export function createFireworks(compact, horizon) {
           u.age.value += delta;
           const t = u.age.value - u.rise.value;
           burst.light = t < 0 ? 0 : (1 - Math.exp(-23 * t)) * Math.exp(-2.95 * t) * presence.value;
-          if (t >= (u.style.value === 1 ? 2.50 : 1.93)) {
+          if (t >= (u.style.value === 1 ? 2.67 : 2.12)) {
             burst.mesh.visible = false;
             burst.light = 0;
           }

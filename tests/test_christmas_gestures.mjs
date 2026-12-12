@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {bindGestures} from '../experiment-scen/christmas/gestures.js';
 
-function input() {
+function input(star=false) {
   const stage = new EventTarget();
   stage.setPointerCapture = stage.setAttribute = stage.removeAttribute = () => {};
   const events = [];
   const gestures = bindGestures(stage, {
-    begin: () => { events.push('begin'); return 'tree'; },
+    begin: () => { events.push('begin'); return star ? {star} : 'tree'; },
+    hold: () => events.push('wish'),
     drag: (contact, dx, dy) => events.push(['drag', dx, dy]),
     tap: contact => events.push(['tap', contact.action]),
     end: (_, cancelled) => events.push(cancelled ? 'cancel' : 'end'),
@@ -77,6 +78,33 @@ test('mixed mouse and touch contacts cannot start a two-finger zoom', () => {
   send('pointerup', 1, 40, 40, 55, 'mouse');
   send('pointerup', 2, 160, 40, 75);
   assert.deepEqual(events, ['begin', 'cancel']);
+});
+
+test('the star fires once after one second and consumes the mouse or touch release', () => {
+  for (const type of ['touch','mouse']) {
+    const {send, gestures, events} = input(true);
+    send('pointerdown', 1, 50, 40, 0, type);
+    gestures.advance(.95);
+    send('pointermove', 1, 52, 40, 960, type);
+    assert.deepEqual(events, ['begin']);
+    gestures.advance(.05);
+    gestures.advance(2);
+    send('pointerup', 1, 52, 40, 3010, type);
+    assert.deepEqual(events, ['begin','wish','end']);
+  }
+});
+
+test('leaving the star gesture cancels a pending wish, including a second finger and a hidden tab', () => {
+  for (const action of ['up','move','pinch','cancel','hidden']) {
+    const {send, gestures, events} = input(true);
+    send('pointerdown', 1, 50, 40, 0);
+    gestures.advance(.93);
+    if (action==='hidden') gestures.cancel();
+    else if (action==='pinch') send('pointerdown', 2, 140, 40, 930);
+    else send('pointer'+action, 1, action==='move'?120:50, 40, 930);
+    gestures.advance(1.4);
+    assert.equal(events.includes('wish'),false);
+  }
 });
 
 test('mouse drag and mouse click retain their own movement and hold thresholds', () => {

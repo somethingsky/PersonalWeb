@@ -157,7 +157,8 @@ export function createParticleLayers(compact, radiusAt, baseY, treeHeight) {
     {count:compact?120:250, depth:-12, range:11, size:1.8, fall:.25, opacity:.42},
     {count:compact?92:190, depth:-2, range:10, size:2.8, fall:.55, opacity:.62},
     {count:compact?37:80, depth:7, range:6, size:5.0, fall:1.12, opacity:.60},
-  ].map(layer => field({...layer,soft:.27,point(index,random) {
+    {count:compact?18:42, depth:9, range:4, size:10, fall:.94, opacity:.21, soft:1},
+  ].map(layer => field({soft:.27,...layer,point(index,random) {
     const position = [(random()-.5)*36,random()*15,layer.depth+random()*layer.range];
     return {home:position,away:position,tint:starlight[index % 2],size:layer.size*(.55+random()*.9)};
   }}));

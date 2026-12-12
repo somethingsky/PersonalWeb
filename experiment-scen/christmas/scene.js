@@ -6,6 +6,7 @@ import {createOptics} from './optics.js';
 import {createStar} from './star.js';
 import {silence} from './music.js';
 import {createFireworks} from './fireworks.js';
+import {createMeteors} from './meteors.js';
 import {bindGestures} from './gestures.js';
 
 const radiusAt = height => 3.35 * Math.pow(1 - height, 1.06) + .07;
@@ -30,7 +31,8 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   renderer.setClearColor(0x000000,0);
   const compact=matchMedia('(pointer: coarse)').matches || innerWidth<700;
   const fireworks = createFireworks(compact, backdrop.horizon);
-  const optics=createOptics(renderer, fireworks.group);
+  const meteors = createMeteors(compact);
+  const optics=createOptics(renderer, fireworks.group, meteors.field);
   const scene=new THREE.Scene();
   const camera=new THREE.PerspectiveCamera(40,1,.1,60);
   const tree=new THREE.Group();
@@ -53,15 +55,17 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
 
   let zoom=1,yaw=0,elevation=0,target=0,amount=0,time=0,previousTime,selected=-1;
   let cameraDistance = 17.8;
-  let zoomGoal=1,yawGoal=0,elevationGoal=0,spin=0,lastDrag=0,starTurn=0;
+  let zoomGoal=1,yawGoal=0,elevationGoal=0,spin=0,lastDrag=0;
   let backdropTime=-1, burstAge=3;
-  let gathering=false, relightAge=2;
+  let gathering=false, relightAge=4;
   let frameRequest=0, frameAverage=0, qualityClock=0, density=1;
   let hovering=-1, hoverTime=-Infinity;
   let pressedPhoto = -1;
   let mouseInside=false, lastOrnament=null;
   const pointerPosition=new THREE.Vector2();
   const mousePoint = new THREE.Vector2();
+  const topPoint = new THREE.Vector3();
+  let viewHeight = 1;
   const mouseTravel = new THREE.Vector2();
   const brushDirection = new THREE.Vector3();
   const inverseTree = new THREE.Quaternion();
@@ -77,6 +81,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     const rect=stage.getBoundingClientRect();
     // Keep finer detail on high-density displays without an unbounded GPU buffer.
     const area=Math.max(1,rect.width*rect.height);
+    viewHeight = Math.max(1, rect.height);
     const pixelRatio=Math.max(1,Math.min(devicePixelRatio||1,compact?2.4:3,Math.sqrt((compact?2_400_000:6_000_000)/area)));
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(rect.width,rect.height,false);
@@ -126,7 +131,6 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
       time += delta;
       if (turning) {
         yawGoal += delta * .19;
-        starTurn += delta * .115;
         spin = 0;
       } else if (!gestures.active && Math.abs(spin) > .002) {
         const coast = Math.exp(-6.2 * delta);
@@ -164,16 +168,20 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     const fullyOpen = target === 1 && amount === 1;
     const canTouch = fullyOpen && !reduced.matches;
     tree.rotation.y=yaw;
-    star.draw(time, settled, flash, relight, starTurn, rhythm.playing ? rhythm.pulse : 0);
+    star.draw(time, settled, flash, relight, yaw, rhythm.playing ? rhythm.pulse : 0,
+      delta, turning && !gathering, reduced.matches ? 4 : relightAge);
     light.intensity=60+flash*55+relight*20;
     const narrow=camera.aspect<.85;
     const distance=cameraDistance/zoom;
     camera.position.set(0,5.65+elevation,distance);
     camera.lookAt(0,narrow?4.86:4.22,0);
     camera.updateMatrixWorld();
-    decorations.draw(time, flow, flash, relight, settled, delta, canTouch);
-    decorations.drawSpectrum(time, delta, rhythm, fullyOpen);
+    tree.updateWorldMatrix(true, false);
+    gestures.advance(delta);
+    meteors.update(delta, camera.aspect, renderer.getPixelRatio(), reduced.matches);
     photos.draw(camera, time, yaw, flow, selected, pressedPhoto >= 0 ? pressedPhoto : hovering, delta, reduced.matches);
+    decorations.draw(time, flow, flash, relight, settled, delta, canTouch, camera, photos.sightlines, star.model.position);
+    decorations.drawSpectrum(time, delta, rhythm, fullyOpen);
     const hadFireworks = fireworks.group.visible;
     fireworks.update(delta, fullyOpen, rhythm, selected >= 0);
     const skyDim = THREE.MathUtils.damp(dust.material.uniforms.skyDim.value, fireworks.group.visible ? .55 : 0, 3.8, delta);
@@ -262,11 +270,27 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     positionPointer(event.clientX, event.clientY, stage.getBoundingClientRect());
   });
   const canBrush = () => target === 1 && amount === 1 && selected < 0 && !reduced.matches;
+  function nearStar(contact, rect) {
+    if (selected >= 0 || reduced.matches) return false;
+    topPoint.copy(star.model.position).applyMatrix4(camera.matrixWorldInverse);
+    const radius = Math.max(contact.touch ? 24 : 15, .79 * viewHeight * camera.projectionMatrix.elements[5] / (-2 * topPoint.z));
+    topPoint.applyMatrix4(camera.projectionMatrix);
+    const x = rect.left + (1+topPoint.x)*rect.width/2;
+    const y = rect.top + (1-topPoint.y)*rect.height/2;
+    return Math.hypot(contact.x-x,contact.y-y) <= radius;
+  }
+  stage.addEventListener('contextmenu', event => {
+    if (nearStar({x:event.clientX,y:event.clientY,touch:true}, stage.getBoundingClientRect())) event.preventDefault();
+  });
   const gestures = bindGestures(stage, {
+    hold() {
+      if (selected < 0 && !reduced.matches) meteors.start();
+    },
     begin(contact) {
       spin = 0;
       mouseTravel.set(0, 0);
       const rect = stage.getBoundingClientRect();
+      if (nearStar(contact,rect)) return {mode:'orbit', rect, star:true, hit:{nearTree:true}};
       if (!contact.touch) return {mode: 'orbit', rect};
       mouseInside = false;
       hovering = -1;
@@ -369,7 +393,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     setState(expanded, index) {
       if(expanded && target===0) {
         burstAge=0;
-        relightAge=2;
+        relightAge=4;
         gathering=false;
       } else if(!expanded && target===1) gathering=amount>.08;
       target = expanded ? 1 : 0;

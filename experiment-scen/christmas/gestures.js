@@ -1,7 +1,18 @@
 // Keep ownership of a contact until release, even when the scene moves underneath it.
-export function bindGestures(stage, {begin, drag, tap, end, beginPinch, pinch}) {
+export function bindGestures(stage, {begin, drag, tap, end, beginPinch, pinch, hold}) {
   const contacts = new Map();
-  let mode = 'idle', firstGap = 0, zoomAnchor;
+  let mode = 'idle', firstGap = 0, zoomAnchor, heldSeconds = 0;
+
+  // Use the scene's clock so background tabs, cancelled touches and pinches cannot fire a late wish.
+  function advance(seconds) {
+    if (mode !== 'single' || !hold) return;
+    const finger = contacts.values().next().value;
+    if (!finger.action?.star || finger.dragged || finger.held) return;
+    heldSeconds += seconds;
+    if (heldSeconds + 1e-6 < 1) return;
+    finger.held = true;
+    hold();
+  }
 
   function gap() {
     const [a, b] = contacts.values();
@@ -27,6 +38,7 @@ export function bindGestures(stage, {begin, drag, tap, end, beginPinch, pinch}) 
     contacts.set(event.pointerId, contact);
     if (contacts.size === 1) {
       mode = 'single';
+      heldSeconds = 0;
       contact.action = begin(contact);
     } else if (contacts.size === 2 && mode === 'single') {
       const first = contacts.values().next().value;
@@ -51,7 +63,7 @@ export function bindGestures(stage, {begin, drag, tap, end, beginPinch, pinch}) 
       const distance = gap();
       if (firstGap < 20) firstGap = distance;
       else pinch(zoomAnchor, Math.max(18, distance) / firstGap);
-    } else if (mode === 'single') {
+    } else if (mode === 'single' && !contact.held) {
       const totalX = contact.x - contact.startX, totalY = contact.y - contact.startY;
       if (!contact.dragged && Math.hypot(totalX, totalY) <= contact.slop) return;
       const dx = contact.dragged ? contact.x - x : totalX;
@@ -74,7 +86,7 @@ export function bindGestures(stage, {begin, drag, tap, end, beginPinch, pinch}) 
       if (!cancelled && (event.clientX !== contact.x || event.clientY !== contact.y)) move(contact, event);
       contact.stamp = event.timeStamp;
       const brief = !contact.touch || contact.stamp - contact.startTime <= 480;
-      if (!cancelled && !contact.dragged && brief) tap(contact);
+      if (!cancelled && !contact.held && !contact.dragged && brief) tap(contact);
       end(contact, cancelled);
     }
     contacts.delete(event.pointerId);
@@ -85,5 +97,5 @@ export function bindGestures(stage, {begin, drag, tap, end, beginPinch, pinch}) 
   stage.addEventListener('pointerup', event => release(event, false));
   stage.addEventListener('pointercancel', event => release(event, true));
   stage.addEventListener('lostpointercapture', event => release(event, true));
-  return {cancel, get active() { return contacts.size > 0; }};
+  return {cancel, advance, get active() { return contacts.size > 0; }};
 }

@@ -4,7 +4,7 @@ const ridges = [
   {
     points: [[0,.70],[.09,.62],[.137,.65],[.205,.57],[.25,.64],[.302,.59],[.39,.71],[.47,.65],
       [.53,.68],[.64,.60],[.695,.65],[.788,.53],[.848,.62],[.911,.57],[1,.68]],
-    crest: '#42648e', base: '#11233d', snow: '#8aaac7', shade: '#436389',
+    crest: '#49759d', base: '#193559', snow: '#92bcdf', shade: '#496c94',
   },
   {
     points: [[0,.76],[.073,.70],[.131,.58],[.176,.70],[.22,.64],[.266,.73],[.348,.60],[.397,.67],
@@ -14,7 +14,7 @@ const ridges = [
   {
     points: [[0,.81],[.09,.75],[.146,.77],[.225,.71],[.283,.77],[.352,.74],[.41,.81],[.51,.86],
       [.60,.83],[.655,.76],[.703,.79],[.775,.74],[.83,.78],[.905,.69],[.943,.735],[1,.75]],
-    crest: '#1e3855', base: '#060d20', snow: '#6886a8', shade: '#274765',
+    crest: '#18324e', base: '#050d1f', snow: '#6285a5', shade: '#233e5c',
   },
 ];
 
@@ -85,6 +85,22 @@ export function landscape(canvas) {
       terrain.lineTo(x - leftRun * (.11 + .17 * seam), y + drop * (.77 + .04 * seam));
       terrain.stroke();
     }
+    // Narrow, irregular snow gullies break up each broad facet. They are cached with the ridge.
+    for (let seam=1; seam<=13; seam++) {
+      const sign = seam%3 === 0 ? 1 : -1;
+      const run = sign > 0 ? rightRun : leftRun;
+      const u = (seam*.618)%1;
+      const end = .47+.47*Math.sin(seam*7.47+index)**2;
+      const startX = x + sign*run*u*.45;
+      const startY = y + ((sign>0 ? ry:ly)-y)*u*.43;
+      terrain.fillStyle = seam%3 === 0 ? layer.shade+'44' : layer.snow+'28';
+      terrain.beginPath();
+      terrain.moveTo(startX,startY);
+      terrain.lineTo(startX+sign*run*.14,startY+drop*end*.36);
+      terrain.lineTo(startX+sign*run*(.18+.3*u),startY+drop*end);
+      terrain.lineTo(startX+sign*run*.08,startY+drop*end*.33);
+      terrain.fill();
+    }
   }
 
   function paintRidge(layer, layerIndex) {
@@ -146,6 +162,15 @@ export function landscape(canvas) {
     terrain.lineWidth = .65;
     terrain.strokeStyle = layer.snow + '57';
     terrain.stroke(trace);
+    if (layerIndex < 2) {
+      const y = height*(.65+layerIndex*.097);
+      const fog = terrain.createLinearGradient(0,y-height*.125,0,y+height*.08);
+      fog.addColorStop(0,'#87c7f800');
+      fog.addColorStop(.63,layerIndex ? '#669fce38' : '#85c8ff54');
+      fog.addColorStop(1,'#6296c000');
+      terrain.fillStyle = fog;
+      terrain.fillRect(0,y-height*.125,width,height*.205);
+    }
     if (layerIndex > 0) contours.push({trace, silhouette});
   }
 
@@ -167,15 +192,15 @@ export function landscape(canvas) {
   }
 
   function paintMist(time, rhythm) {
-    for (let index = 0; index < 3; index++) {
-      const x = width * (.15 + index * .35 + Math.sin(time * .11 + index) * .050);
-      const depth = height * (.69 + index % 2 * .089 - rhythm.mids * .021);
+    for (let index = 0; index < 5; index++) {
+      const x = width * (.08 + index * .21 + Math.sin(time * .11 + index) * .080);
+      const depth = height * (.664 + index % 2 * .090 + Math.sin(index+time*.17)*.014 - rhythm.mids * .014);
       const reach = Math.max(width * .24, height * .24);
       context.save();
       context.translate(x, depth);
-      context.scale(1, .20 + rhythm.bass * .045);
+      context.scale(1, .14 + rhythm.bass * .039);
       const mist = context.createRadialGradient(0, 0, 0, 0, 0, reach);
-      mist.addColorStop(0, `rgba(67,151,200,${.17 + rhythm.bass * .24 + rhythm.pulse * .15})`);
+      mist.addColorStop(0, `rgba(91,166,221,${.17 + rhythm.bass * .16 + rhythm.pulse * .10})`);
       mist.addColorStop(.55, 'rgba(57,114,161,.12)');
       mist.addColorStop(1, 'rgba(42,86,127,0)');
       context.fillStyle = mist;
@@ -241,6 +266,16 @@ export function landscape(canvas) {
       snowlight.addColorStop(1, `rgba(${reflection},0)`);
       context.fillStyle = snowlight;
       context.fillRect(-reachX, -reachX, reachX * 2, reachX * 2);
+      context.restore();
+
+      context.save();
+      context.translate(width*.5+(x-width*.5)*.87, height*.846);
+      context.scale(.86,.30);
+      const reflectionLight = context.createRadialGradient(0,0,0,0,0,reach);
+      reflectionLight.addColorStop(0,`rgba(${reflection},${light*.34})`);
+      reflectionLight.addColorStop(1,`rgba(${reflection},0)`);
+      context.fillStyle = reflectionLight;
+      context.fillRect(-reach,-reach,reach*2,reach*2);
       context.restore();
     }
   }

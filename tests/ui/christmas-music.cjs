@@ -35,20 +35,35 @@ async function run() {
   // Observe rendered Three.js objects only to locate moving portraits and measure their zoom.
   await page.evaluateOnNewDocument(() => {
     window.__THREE_DEVTOOLS__ = new EventTarget();
+    window.sky = null;
     window.__THREE_DEVTOOLS__.addEventListener('observe', ({detail}) => {
       if (!detail.isScene) return;
       detail.onBeforeRender = (_, scene, camera) => {
         if (camera.isPerspectiveCamera) window.rendered = {scene, camera};
+        if (scene.children.some(o=>o.isPoints && o.geometry.attributes.lane)) window.sky=scene;
       };
     });
   });
   await page.goto(url,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(() => window.rendered && !document.querySelector('#stage').hasAttribute('aria-disabled'));
-  await page.evaluate(async () => {
+  const attachInspector = () => page.evaluate(async () => {
     const {Vector3,Raycaster} = await import('/vendor/three/three.module.min.js');
     const {scene,camera} = window.rendered;
     const photos = scene.children.filter(o => o.geometry?.parameters?.width === 1.44);
     const tree = scene.children.find(o => o.isGroup);
+    const crown = tree.children.find(o=>o.isGroup && o.position.y>8);
+    const meteors = sky.children.find(o=>o.isPoints);
+    const rockets = sky.children.find(o=>o.isGroup);
+    const ribbon = tree.children.find(o=>o.isGroup && o.children[0]?.geometry?.type==='TubeGeometry');
+    window.testScene = () => {
+      const top = crown.getWorldPosition(new Vector3()).project(camera);
+      const face = crown.getWorldDirection(new Vector3());
+      return {x:(top.x+1)*innerWidth/2,y:(1-top.y)*innerHeight/2,front:Math.abs(face.z),
+        shower:meteors.visible,expanded:document.querySelector('#stage').getAttribute('aria-pressed')==='true',
+        cue:!document.querySelector('#music-cue').hidden, rockets:rockets.visible,
+        burst:rockets.children.some(o=>o.visible && o.material.uniforms.age.value>o.material.uniforms.rise.value),
+        spectrum:ribbon.children[3].visible};
+    };
     const obstacles = tree.children.filter(o => o.isInstancedMesh && (o.geometry.type==='SphereGeometry' || o.geometry.type==='BoxGeometry'));
     const ray = new Raycaster();
     window.findPhoto = () => {
@@ -74,6 +89,7 @@ async function run() {
       document.querySelector('#music').addEventListener(type, e=>touchLog.push([type,e.pointerType,e.detail,e.isTrusted]));
     }
   });
+  await attachInspector();
   const point = (id,x,y) => ({id,x,y,radiusX:6,radiusY:6,force:.55});
   const touch = (type,touchPoints) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
   const tap = async (x,y) => { await touch('touchStart',[point(1,x,y)]); await touch('touchEnd',[]); };
@@ -101,10 +117,37 @@ async function run() {
     }
   }
   const button = await position('#music');
+  const frame = async name => {
+    if (process.env.SCENE_REVIEW) await page.screenshot({path:path.join(process.env.SCENE_REVIEW,name+'.jpg'),quality:90});
+  };
+  const state = () => page.evaluate(()=>testScene());
+  await frame('phone-tree');
+  await tap(195,424);
+  await page.waitForFunction(()=>testScene().expanded && testScene().cue);
+  await sleep(1900);
+  const silent = await state();
+  assert.ok(!silent.rockets && !silent.spectrum && silent.cue);
+  await frame('phone-guide');
+  console.log('PASS muted expansion shows the cue with no fireworks or spectrum');
   await verifyToggle(()=>tap(button.x,button.y),'ordinary touch with native compatibility click');
+  await page.waitForFunction(()=>testScene().burst && testScene().spectrum && !testScene().cue);
+  await sleep(340);
+  await frame('phone-fireworks');
+  const star = await state();
+  await touch('touchStart',[point(1,star.x,star.y)]);
+  await page.waitForFunction(()=>testScene().shower,{timeout:4500});
+  await touch('touchEnd',[]);
+  await sleep(675);
+  await frame('phone-wish');
+  assert.ok((await state()).expanded);
+  console.log('PASS actual burst, spectrum and star hold without triggering gather');
   assert.ok(await page.evaluate(()=>touchLog.some(([type,,detail,trusted])=>type==='click'&&detail>0&&trusted)),
     'standard touch also delivered a trusted click');
   await verifyToggle(()=>tap(button.x,button.y),'ordinary single tap again');
+  await page.waitForFunction(()=>!testScene().rockets && !testScene().spectrum && testScene().front>.99);
+  await page.focus('#stage');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>!testScene().expanded && !testScene().shower);
   const initialCount = await page.evaluate(()=>mediaChanges.length);
   await touch('touchStart',[point(1,button.x,button.y)]);
   await touch('touchMove',[point(1,button.x-58,button.y+48)]);
@@ -137,6 +180,25 @@ async function run() {
   await verifyToggle(()=>page.click('#music'),'mouse click');
   await page.focus('#music');
   await verifyToggle(()=>page.keyboard.press('Enter'),'keyboard Enter');
+  await page.setViewport({width:844,height:390,isMobile:true,hasTouch:true});
+  await sleep(400);
+  await frame('landscape');
+  await page.setViewport({width:375,height:667,isMobile:true,hasTouch:true});
+  await sleep(400);
+  await frame('small-phone');
+  await page.setViewport({width:1280,height:720,hasTouch:false,isMobile:false});
+  await page.waitForFunction(()=>window.rendered && window.sky && innerWidth===1280);
+  await attachInspector();
+  await sleep(400);
+  const desktopStar = await state();
+  await page.mouse.move(desktopStar.x,desktopStar.y);
+  await page.mouse.down();
+  await page.waitForFunction(()=>testScene().shower,{timeout:4500});
+  await page.mouse.up();
+  await sleep(600);
+  assert.ok(!(await state()).expanded);
+  await frame('desktop');
+  console.log('PASS desktop star hold and release preserves tree state');
   assert.deepEqual(errors,[]);
 }
 

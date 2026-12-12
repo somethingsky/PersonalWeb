@@ -20,14 +20,20 @@ const auroraFragment = `
                + .028*sin(x*16.+phaseTime*.67)-.095*(x-.5);
     fold += (.016*rhythm.y+.024*rhythm.w)*sin(x*12.-time*.86+phase);
     float y = p.y - (.54 + fold - phase*.035);
-    float strands = .53+.28*sin(x*107.+time*.52+phase*15.)
-                        +.19*sin(x*186.-time*.38+phase*11.);
+    // Skew the fine filaments with the folds, with a slower countercurrent above the hem.
+    float silk = x + y*(.095+.064*sin(phaseTime+x*6.)) + .009*sin(x*29.+phase+time*.32);
+    float warp = 3.1*sin(silk*18.+phaseTime*1.4) + 1.8*cos(silk*35.-time*.31);
+    float strands = .49+.25*sin(silk*104.+warp+time*.52+phase*15.)
+                        +.17*sin(silk*193.-warp-time*.38+phase*11.)
+                        +.09*cos(silk*418.+warp+time*.72);
+    y += .007*sin(22.*silk+warp*.43+time*.29);
     float heightMotion = height * (.74+.26*sin(x*9.2-phase+time*.2)+.31*rhythm.x+.13*rhythm.w);
     float sheet = smoothstep(-.022,.015,y) * (1.-smoothstep(.02,heightMotion,y));
     float crest = exp(-abs(y-.012)*65.) * (.29+.17*rhythm.z+.25*rhythm.w);
     float drift = .63+.37*sin(x*16.5+phase+time*.40);
     vec3 edgeTint = mix(tint, vec3(.095,.64,.73), .26*rhythm.z);
-    return tint * sheet*(.27+.72*strands)*drift + edgeTint * crest;
+    vec3 veil = mix(tint, tint.bgr*vec3(.38,.72,2.1), .29*smoothstep(.015,.20,y));
+    return veil * sheet*(.24+.89*strands)*drift + edgeTint * crest * (.70+.52*strands);
   }
 
   void main() {
@@ -69,7 +75,7 @@ const bloomFragment = `
 // Only lights explicitly added to this layer are sampled for Bloom.
 export const BLOOM_LAYER = 1;
 
-export function createOptics(renderer, fireworks) {
+export function createOptics(renderer, fireworks, meteors) {
   const screenCamera = new THREE.Camera();
   const geometry = new THREE.PlaneGeometry(2,2);
   function pass(fragmentShader, uniforms, transparent = false) {
@@ -89,7 +95,7 @@ export function createOptics(renderer, fireworks) {
   const blurUniforms = {source:{value:emit.texture}, stepSize:{value:new THREE.Vector2()}};
   const glowUniforms = {source:{value:glow.texture}, strength:{value:0.82}};
   const skyPass = pass(auroraFragment,skyUniforms,true);
-  skyPass.add(fireworks);
+  skyPass.add(fireworks, meteors);
   const blurPass = pass(blurFragment,blurUniforms);
   const glowPass = pass(bloomFragment,glowUniforms,true);
   renderer.autoClear = false;

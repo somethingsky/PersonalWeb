@@ -17,12 +17,18 @@ h1{font:400 clamp(36px,5.4vw,86px)/.92 Georgia,serif;letter-spacing:-.045em;marg
 h1 span{font:400 .34em/1 Georgia,serif;color:#ffd994;margin-left:.33em;vertical-align:top}
 .intro p{margin:6px 0;font-size:12px;color:#d5eaff;text-shadow:0 1px 6px #030917}
 .intro .countdown{color:#ffd797;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+.intro .wish{text-wrap:balance;line-height:1.55;color:#e6f4ff}
+.intro .wish span{display:block}
+#music-cue{position:absolute;z-index:4;top:max(68px,calc(env(safe-area-inset-top) + 60px));right:max(14px,calc(env(safe-area-inset-right) + 8px));margin:0;padding:8px 12px;border-radius:14px 3px 14px 14px;border:1px solid #ffc98150;color:#ffe4ad;background:#0b1b32ed;font-size:13px;pointer-events:none;animation:guide 4.4s both}
+@keyframes guide{0%,9%{opacity:0;transform:translateY(-6px)}18%,84%{opacity:1;transform:none}100%{opacity:0}}
 .rail{position:absolute;right:max(14px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:4;display:grid;gap:7px}
 .rail button,#music{width:42px;height:42px;border-radius:50%;background:#08162bc9;border:1px solid #91b8de65;color:#d9eeff;font:400 24px/1 system-ui;cursor:pointer;touch-action:manipulation}
 #music[aria-pressed=true]{background:#203c5a;color:#ffe0a7;border-color:#e3bb787a}
 @media(any-hover:hover){.winter:not([data-touch]) .rail button:hover,.winter:not([data-touch]) #music:hover{background:#203c5a;color:#ffe0a7;border-color:#e3bb787a}}
 .controls{position:absolute;z-index:4;left:0;right:0;bottom:0;min-height:65px;display:grid;place-content:center;padding:9px 20px max(12px,env(safe-area-inset-bottom));text-align:center;background:linear-gradient(transparent,#040919e8);pointer-events:none}
 .controls p{font-size:13px;line-height:1.5;color:#e3edf9;margin:0 0 4px;text-shadow:0 1px 4px #010311}
+#hint span{display:inline-block;white-space:nowrap}
+#hint span+span::before{content:'·';padding:0 .5em;color:#88b2d8}
 .controls #music-status{color:#ffe0a7}
 .credits{justify-self:center;pointer-events:auto;color:#a7c4de;font-size:11px;text-decoration:none}
 #music{position:absolute;z-index:5;top:max(16px,calc(env(safe-area-inset-top) + 8px));right:max(14px,calc(env(safe-area-inset-right) + 8px));font-size:20px}
@@ -41,6 +47,24 @@ button:focus-visible,a:focus-visible{outline:2px solid #ffe1a6;outline-offset:3p
 .winter[data-touch] #hint{text-wrap:balance}
 @media(max-width:650px) and (orientation:portrait){
   .winter[data-touch] .rail{top:auto;right:auto;left:50%;bottom:calc(68px + env(safe-area-inset-bottom));grid-auto-flow:column;gap:12px;transform:translateX(-50%)}
+  .intro{width:46vw}
+  .intro .wish{font-size:clamp(11px,3vw,13px)}
+  #music-cue{max-width:39vw;text-align:center;line-height:1.45}
+  #music-cue span{display:block}
+}
+@media(max-height:745px) and (orientation:portrait){
+  .intro h1{font-size:30px;margin:0 0 4px}
+  .intro p{font-size:11px;margin:3px 0}
+  .intro .wish{font-size:11px;line-height:1.35}
+  .controls p{font-size:12px}
+}
+@media(max-height:500px) and (orientation:landscape){
+  .controls{left:auto;width:26%;min-height:0;text-align:right;justify-items:end;background:none}
+  .controls p{font-size:12px;text-wrap:pretty}
+  .credits{justify-self:end}
+  .intro{width:27%}
+  .intro h1{margin:4px 0}
+  .intro .wish{font-size:11px}
 }
 @media(prefers-reduced-motion:reduce){
   .winter[data-touch] .rail button,.winter[data-touch] #music{transition:none}
