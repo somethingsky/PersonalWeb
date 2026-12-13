@@ -120,7 +120,7 @@ function setVisibility(mesh, opacity) {
   mesh.visible = opacity > .001;
 }
 
-export function createPhotos(scene, anisotropy) {
+export function createPhotos(scene, anisotropy, mobile) {
   const geometry = new THREE.PlaneGeometry(1.44, 1.90);
   const edge = new THREE.BoxGeometry(1.44,1.90,.054);
   const canvas = document.createElement('canvas');
@@ -147,7 +147,7 @@ export function createPhotos(scene, anisotropy) {
   const tilt = new THREE.Euler();
   let slideX = 0, slideY = 0, slideGoalX = 0, slideGoalY = 0;
   let magnification = 1, zoomGoal = 1;
-  let lastSelected=-1, focus=0;
+  let lastSelected=-1, focus=0, held=0;
   let glideX = 0, glideY = 0, zoomVelocity = 0;
   // Exact critically damped spring, stable even on a delayed mobile frame.
   function velocity(x, target, speed, rate, dt) {
@@ -190,10 +190,6 @@ export function createPhotos(scene, anisotropy) {
       glideX = vx;
       glideY = vy;
       zoomVelocity = vz;
-      const goal = selected >= 0 ? 1 : 0;
-      focus = reduced ? goal : THREE.MathUtils.damp(focus, goal, selected >= 0 ? 3.1 : 4.6, delta);
-      if (Math.abs(focus - goal) < .012) focus = goal;
-      if (goal && !focus) focus = .001;
       const narrow = camera.aspect < .85;
       center.set(0, 4.12, 0).applyMatrix4(camera.matrixWorldInverse);
       const maxRadius = -center.z / camera.projectionMatrix.elements[0];
@@ -279,6 +275,18 @@ export function createPhotos(scene, anisotropy) {
         view.center.copy(frame.position).applyMatrix4(camera.matrixWorldInverse);
         view.halfWidth = frame.scale.x*.87;
         view.halfHeight = frame.scale.x*1.07;
+      }
+      if (mobile) {
+        // Keep pinch zoom in focus. A swipe clears blur on its first moving frame.
+        const settled = selected >= 0 && frames[selected].progress === 1 &&
+          !slideGoalX && !slideGoalY && Math.abs(slideX)+Math.abs(slideY) < .001;
+        held = settled ? Math.min(.2, held + delta) : 0;
+        focus = reduced ? Number(settled) : THREE.MathUtils.smoothstep(held,0,.2);
+      } else {
+        const goal = selected >= 0 ? 1 : 0;
+        focus = reduced ? goal : THREE.MathUtils.damp(focus, goal, selected >= 0 ? 3.1 : 4.6, delta);
+        if (Math.abs(focus - goal) < .012) focus = goal;
+        if (goal && !focus) focus = .001;
       }
       lastSelected=selected;
     },

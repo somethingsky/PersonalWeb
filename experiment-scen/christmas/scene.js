@@ -32,7 +32,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   const compact=matchMedia('(pointer: coarse)').matches || innerWidth<700;
   const fireworks = createFireworks(compact, backdrop.horizon);
   const meteors = createMeteors(compact);
-  const optics=createOptics(renderer, fireworks.group, meteors.field);
+  const optics=createOptics(renderer, fireworks.group, meteors.field, compact);
   const scene=new THREE.Scene();
   const camera=new THREE.PerspectiveCamera(40,1,.1,60);
   const tree=new THREE.Group();
@@ -43,7 +43,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   const glow=glowTexture();
   const star=createStar(glow);
   const decorations=createDecorations(tree, compact, radiusAt, baseY, treeHeight, glow, garland);
-  const photos=createPhotos(scene, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const photos=createPhotos(scene, Math.min(8, renderer.capabilities.getMaxAnisotropy()), compact);
   tree.add(...scatterFields,star.model);
   scene.add(tree,...snow,new THREE.HemisphereLight(0xd5edff,0x8e739c,2));
   const light=new THREE.PointLight(0xffe2c1,60,19);

@@ -90,13 +90,18 @@ const depthFragment = `
       vec2 offset = radius * sqrt(float(i)+.5) * vec2(cos(angle), sin(angle));
       light += .10 * texture2D(source, screenUV + offset);
     }
+    #ifdef DISPLAY_CAPTURE
+    // The mobile framebuffer already contains premultiplied display colours.
+    gl_FragColor = vec4(light.rgb * (1.-.17*focus),light.a);
+    #else
     // Transparent additive stars must stay premultiplied after display conversion.
     gl_FragColor = vec4(light.rgb / max(.001,light.a),light.a);
     #include <colorspace_fragment>
     gl_FragColor.rgb *= light.a * (1.-.17*focus);
+    #endif
   }`;
 
-export function createOptics(renderer, fireworks, meteors) {
+export function createOptics(renderer, fireworks, meteors, mobile) {
   const screenCamera = new THREE.Camera();
   const geometry = new THREE.PlaneGeometry(2,2);
   function pass(fragmentShader, uniforms, transparent = false) {
@@ -119,9 +124,11 @@ export function createOptics(renderer, fireworks, meteors) {
   skyPass.add(fireworks, meteors);
   const blurPass = pass(blurFragment,blurUniforms);
   const glowPass = pass(bloomFragment,glowUniforms,true);
-  const background = new THREE.WebGLRenderTarget(1,1);
-  const depth = {source:{value:background.texture}, radius:{value:new THREE.Vector2()}, focus:{value:0}};
+  const background = mobile ? null : new THREE.WebGLRenderTarget(1,1);
+  let capture;
+  const depth = {source:{value:background?.texture}, radius:{value:new THREE.Vector2()}, focus:{value:0}};
   const depthPass = pass(depthFragment,depth);
+  if (mobile) depthPass.children[0].material.defines.DISPLAY_CAPTURE = 1;
   let cssWidth=1, cssHeight=1;
   renderer.autoClear = false;
 
@@ -132,7 +139,11 @@ export function createOptics(renderer, fireworks, meteors) {
       cssWidth = Math.max(1,width);
       cssHeight = Math.max(1,height);
       const plane = Math.min(1, (compact ? 920 : 1650) / longest);
-      background.setSize(Math.max(1,Math.round(width*plane)),Math.max(1,Math.round(height*plane)));
+      background?.setSize(Math.max(1,Math.round(width*plane)),Math.max(1,Math.round(height*plane)));
+      if (mobile && capture) {
+        capture.dispose();
+        capture = depth.source.value = null;
+      }
       const scale = Math.min(compact ? .25 : .44, (compact ? 245 : 475) / longest);
       const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale));
       for (const target of [emit,blur,glow]) target.setSize(w,h);
@@ -162,11 +173,23 @@ export function createOptics(renderer, fireworks, meteors) {
       renderer.render(glowPass,screenCamera);
       renderer.render(scene,camera);
       if (focus > 0) {
+        if (mobile) {
+          if (!capture) {
+            capture = new THREE.FramebufferTexture(renderer.domElement.width,renderer.domElement.height);
+            capture.minFilter = capture.magFilter = THREE.LinearFilter;
+            depth.source.value = capture;
+          }
+          renderer.copyFramebufferToTexture(capture);
+        }
         renderer.setRenderTarget(null);
         renderer.clear();
         depth.focus.value = focus;
         depth.radius.value.set(focus * 1.18/cssWidth,focus * 1.18/cssHeight);
         renderer.render(depthPass,screenCamera);
+      }
+      // Flying portraits still use their own layer when the background is sharp.
+      if (focus > 0 || (mobile && scene.children.some(child=>child.layers.isEnabled(FOCUS_LAYER)))) {
+        if (!focus) renderer.clearDepth();
         camera.layers.set(FOCUS_LAYER);
         renderer.render(scene,camera);
         camera.layers.mask = mainLayers;
