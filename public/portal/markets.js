@@ -73,8 +73,8 @@ export function marketList(section, compact, lifetime) {
   const items=section.items || [];
   const wrap=el('section','markets'+(compact?' panel compact':''));
   wrap.append(compact ? sectionHead('MARKET PULSE','市场观察','#markets') :
-    titleBlock('MARKET PULSE','市场观察','按各市场最近两个交易日的收盘点位计算，日期以交易所当地时间为准。'));
-  if (!compact || section.error) wrap.append(sectionInfo(section));
+    titleBlock('MARKET PULSE','市场观察','各指数在当地收盘后按交易日更新一次，涨跌幅按最近两个交易日的收盘点位计算。'));
+  if (!compact || section.error) wrap.append(sectionInfo({...section,interval_hours:null}));
   if (!items.length) {
     wrap.append(el('p','empty','尚未收到有效的市场数据。'));
     return wrap;

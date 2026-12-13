@@ -19,9 +19,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from html.parser import HTMLParser
 from pathlib import Path
 if __package__:
-    from . import archive, editorial
+    from . import archive, editorial, market_policy
 else:
-    import archive, editorial
+    import archive, editorial, market_policy
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get('DATA_DIR', ROOT / 'data'))
@@ -229,18 +229,22 @@ MARKETS = (
     {'name': '恒生科技', 'zone': 'HK', 'sources': (
         ('腾讯行情', 'tencent', 'hkHSTECH', 'https://gu.qq.com/hkHSTECH'),
         ('东方财富', 'eastmoney', '恒生科技', 'https://quote.eastmoney.com/unify/r/124.HSTECH'),
+        ('Yahoo Finance', 'yahoo', 'HSTECH.HK', 'https://finance.yahoo.com/quote/HSTECH.HK'),
     )},
-    {'name': '中概互联50', 'zone': 'CN', 'sources': (
+    {'name': '中概互联50', 'calendar': 'OVERSEAS', 'zone': 'CN', 'sources': (
         ('中证指数', 'csindex', 'H30533', 'https://www.csindex.com.cn/#/indices/family/detail?indexCode=H30533'),
         ('东方财富', 'eastmoney', '中概互联50', 'https://quote.eastmoney.com/unify/r/2.H30533'),
+        ('格指', 'suilang', 'H30533', 'https://guzhi.suilang.net/i/H30533/'),
     )},
     {'name': '标普500', 'zone': 'US', 'sources': (
         ('腾讯行情', 'tencent', 'us.INX', 'https://gu.qq.com/us.INX'),
         ('Yahoo Finance', 'yahoo', '%5EGSPC', 'https://finance.yahoo.com/quote/%5EGSPC'),
+        ('FRED', 'fred', 'SP500', 'https://fred.stlouisfed.org/series/SP500'),
     )},
     {'name': '纳斯达克100', 'zone': 'US', 'sources': (
         ('腾讯行情', 'tencent', 'us.NDX', 'https://gu.qq.com/us.NDX'),
         ('Yahoo Finance', 'yahoo', '%5ENDX', 'https://finance.yahoo.com/quote/%5ENDX'),
+        ('FRED', 'fred', 'NASDAQ100', 'https://fred.stlouisfed.org/series/NASDAQ100'),
     )},
 )
 EASTMONEY = {'沪深300': ('1.000300','沪深300'), '创业板': ('0.399006','创业板指'), '科创50': ('1.000688','科创50'), '恒生科技': ('124.HSTECH','恒生科技指数'), '中概互联50': ('2.H30533','中国互联网50')}
@@ -303,6 +307,8 @@ def sina_history(symbol):
 
 def yahoo_history(symbol):
     obj = json.loads(fetch(f'https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=2y&interval=1d'))['chart']['result'][0]
+    if obj['meta']['symbol'] != urllib.parse.unquote(symbol):
+        raise ValueError('Yahoo symbol mismatch')
     return [{'date': dt.datetime.fromtimestamp(t, dt.timezone.utc).date().isoformat(), 'value': v}
             for t, v in zip(obj.get('timestamp', []), obj['indicators']['quote'][0]['close']) if v is not None]
 
@@ -319,7 +325,31 @@ def eastmoney_history(name):
     return points
 
 
-HISTORY_SOURCES = {'tencent': tencent_history, 'csindex': csindex_history, 'sina': sina_history, 'yahoo': yahoo_history, 'eastmoney': eastmoney_history}
+def fred_history(code):
+    start = dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=760)
+    query = urllib.parse.urlencode({'id': code, 'cosd': start.isoformat()})
+    lines = fetch('https://fred.stlouisfed.org/graph/fredgraph.csv?' + query,
+                  {'Accept': 'text/csv'}).decode('utf-8-sig').splitlines()
+    if not lines or lines[0] != 'observation_date,' + code:
+        raise ValueError('FRED series mismatch')
+    points = []
+    for line in lines[1:]:
+        day, _, close = line.partition(',')
+        if close and close != '.':
+            points.append({'date': day, 'value': float(close)})
+    return points
+
+
+def suilang_history(code):
+    obj = json.loads(fetch('https://guzhi.suilang.net/i/' + code + '/data.json'))
+    if obj.get('code') != code:
+        raise ValueError('Index mismatch')
+    # The valuation date can be newer than the price series.
+    return [{'date': day, 'value': value} for day, value in obj['price'][-520:]]
+
+
+HISTORY_SOURCES = {'tencent': tencent_history, 'csindex': csindex_history, 'sina': sina_history, 'yahoo': yahoo_history, 'eastmoney': eastmoney_history,
+                   'fred': fred_history, 'suilang': suilang_history}
 
 
 def market_digest(items):
@@ -341,37 +371,49 @@ def market_digest(items):
     return text
 
 
-def markets(previous=None):
+def markets(previous=None, *, targets=None, poll=None):
     previous = previous or {}
-    items, failures, fresh = [], [], 0
+    items, fresh = [], 0
     for entry in MARKETS:
         name, hours = entry['name'], MARKET_ZONE_HOURS[entry['zone']]
-        points, source, url = [], None, None
+        old = previous.get(name) or {}
+        if targets is not None and name not in targets:
+            items.append(old)
+            continue
+        target = targets.get(name) if targets else None
+        older = {p['date']: p for p in old.get('history', [])
+                 if trade_time(p.get('date'), hours) is not None and len(p['date']) == 10
+                 and type(p.get('value')) in (int, float) and math.isfinite(p['value']) and p['value'] > 0}
+        suspects = []
+
+        def validate(rows):
+            return market_policy.validated(rows, older, target, lambda d: trade_time(d, hours),
+                                           entry.get('calendar', entry['zone']), suspects)
+
+        points = None
         for label, kind, argument, link in entry['sources']:
-            try:
-                rows = HISTORY_SOURCES[kind](argument)
-            except Exception as exc:
-                failures.append(f'{name}/{label}: {type(exc).__name__}')
+            reader = HISTORY_SOURCES.get(kind)
+            if not reader:
                 continue
-            converted = {}
-            for row in rows:
-                if not isinstance(row, dict):
+            if poll is not None:
+                points = market_policy.request(reader, argument, kind, validate, poll)
+            else:
+                try:
+                    points = validate(reader(argument))
+                except Exception:
                     continue
-                stamp = trade_time(row.get('date'), hours)
-                value = row.get('value')
-                if (stamp is not None and stamp <= time.time() and type(value) in (int, float)
-                        and math.isfinite(value) and value > 0 and len(row['date']) == 10):
-                    converted[row['date']] = {'time': stamp, 'date': row['date'], 'value': float(value)}
-            if len(converted) >= 2:
-                # Retain valid earlier history when a provider returns a short window.
-                older = {p['date']: p for p in previous.get(name, {}).get('history', [])
-                         if trade_time(p.get('date'), hours) is not None and len(p['date']) == 10
-                         and type(p.get('value')) in (int, float) and math.isfinite(p['value']) and p['value'] > 0}
-                if older and max(converted) < max(older):
-                    continue
-                older.update(converted)
-                points, source, url = [older[day] for day in sorted(older)], label, link
+            if points:
+                source, url = label, link
                 break
+        if poll is not None:
+            retries = poll.setdefault('retries', {})
+            if points:
+                retries.pop(name, None)
+            else:
+                prior = retries.get(name, {})
+                count = prior['count'] + 1 if prior.get('target') == target else 1
+                delay = (2, 6, 12, 24)[min(count-1, 3)]
+                retries[name] = {'target': target, 'count': count, 'after': time.time()+3600*delay}
         if points:
             closes = [x['value'] for x in points]
             current, last_close = closes[-1], closes[-2]
@@ -379,8 +421,7 @@ def markets(previous=None):
             items.append({'title': name, 'description': f'{current:,.2f}', 'meta': f'{change:+.2f}%' if change is not None else '涨跌幅不可用', 'change': change, 'time': points[-1]['time'], 'as_of': points[-1]['date'], 'history': points, 'source': source, 'url': url})
             fresh += 1
             continue
-        old = previous.get(name)
-        if old and old.get('history'):
+        if old.get('history'):
             # Keep the previous snapshot visible instead of blanking the card,
             # and mark it so the page can label it as cached data.
             carried = dict(old)
@@ -388,8 +429,8 @@ def markets(previous=None):
             items.append(carried)
         else:
             items.append({'title': name, 'description': '数据暂不可用', 'meta': '请稍后重试', 'change': None})
-    if not fresh:
-        raise RuntimeError('行情源均不可用：' + '；'.join(failures[:4]))
+    if not fresh and poll is None:
+        raise RuntimeError('行情源均不可用')
     return items
 
 
@@ -479,10 +520,17 @@ def refresh_section(key, state=None, *, enrich=True):
         if key in archive.SECTIONS:
             archive_section(key, old)
         cached = {i.get('url'): i for i in old.get('items', []) if i.get('url')} if key in ('repos', 'news') else {}
+        if key == 'markets':
+            targets = market_policy.pending(MARKETS, old, time.time())
+            if not targets:
+                return False
+            poll = old.get('poll', {})
         collectors = {
             'repos': (repositories, 'GitHub AI 项目'),
             'news': (news, 'AI 资讯'),
-            'markets': (lambda: markets({i.get('title'): i for i in old.get('items', []) if i.get('title')}), '市场指数'),
+            'markets': (lambda: markets(
+                {i['title']: i for i in old.get('items', []) if i.get('title')},
+                targets=targets, poll=poll), '市场指数'),
         }
         collector, label = collectors[key]
         try:
@@ -513,6 +561,12 @@ def refresh_section(key, state=None, *, enrich=True):
             'markets': market_digest(items),
         }
         section = state.setdefault('sections', {}).setdefault(key, {})
+        if key == 'markets':
+            section['poll'] = poll
+            if not any(i.get('history') and not i.get('stale') for i in items):
+                section.update(items=items, attempted_at=timestamp(), error='行情源暂无新收盘数据', failures=0)
+                save_state(state)
+                return False
         for field in ('briefing', 'analysis_attempt', 'metadata_attempt', 'reports_attempt', 'reports_pending'):
             section.pop(field, None)
         section.update({'items': items, 'summary': {'text': overview[key]}, 'updated_at': timestamp(), 'attempted_at': timestamp(), 'error': None, 'failures': 0})
@@ -768,7 +822,7 @@ def needs_analysis(key, section):
 INTERVALS = {
     'repos': int(os.environ.get('REPOS_HOURS', '168')) * 3600,
     'news': int(os.environ.get('NEWS_HOURS', '24')) * 3600,
-    'markets': int(os.environ.get('MARKETS_HOURS', '24')) * 3600,
+    'markets': 86400,  # Display cadence. Collection follows the local session calendar.
 }
 # After repeated failures back off exponentially so a blocked or offline source
 # is not hammered. Capped at 7 days.
@@ -778,19 +832,14 @@ REQUEST_GAP = 15
 
 
 def due(key, section, now):
-    # A snapshot that carries no usable data must never wait out a full weekly
-    # window, otherwise a single bad run leaves the card empty for days.
-    items = section.get('items') or []
-    if not items:
-        return True
-    # A single working provider among seven indices still means the section is
-    # broken, so require most of the expected list (or every entry when short).
-    expected = len(MARKETS) if key == 'markets' else len(items)
-    if key == 'markets':
-        usable = sum(1 for item in items if item.get('history'))
-    else:
-        usable = len(items)
-    if usable < max(1, (expected + 1) // 2):
+    if key == 'markets' and not section.get('failures'):
+        items = section.get('items', [])
+        if 'poll' in section or any(item.get('as_of') for item in items):
+            return bool(market_policy.pending(MARKETS, section, now))
+        # Snapshots from before per-index dates: bootstrap once, then use poll.
+        if sum(bool(item.get('history')) for item in items) < (len(MARKETS)+1)//2:
+            return True
+    elif key != 'markets' and not section.get('items'):
         return True
     attempted = section.get('attempted_at') or section.get('updated_at')
     if not attempted:
