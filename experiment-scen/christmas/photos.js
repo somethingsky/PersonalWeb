@@ -158,6 +158,25 @@ export function createPhotos(scene, anisotropy, mobile) {
     return target + (error + (speed + rate * error) * dt) * Math.exp(-rate * dt);
   }
   return {
+    personalize(pictures) {
+      // Default panel loads may still finish later. Their cache always owns
+      // a different canvas and can never receive a local photograph.
+      pictures.forEach((canvas,index)=>{
+        const photo=frames[index];
+        const map=new THREE.CanvasTexture(canvas);
+        map.colorSpace=THREE.SRGBColorSpace;
+        map.anisotropy=anisotropy;
+        photo.frame.material.map.dispose();
+        photo.frame.material.map=map;
+        photo.name='冬日相片 '+(index+1);
+      });
+    },
+    reveal(amount) {
+      for (const photo of frames) {
+        photo.frame.visible=amount>0;
+        photo.frame.scale.multiplyScalar(amount);
+      }
+    },
     count:frames.length,
     sightlines,
     name:index=>frames[index].name,

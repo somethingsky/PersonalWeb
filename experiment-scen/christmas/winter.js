@@ -4,7 +4,7 @@ import {winterMusic} from './music.js';
 const stage = document.querySelector('#stage');
 const hint = document.querySelector('#hint');
 const navigation = document.querySelector('#photo-controls');
-const countdown = document.querySelector('#countdown');
+const arrival = document.querySelector('#arrival');
 const music = document.querySelector('#music');
 const audio = document.querySelector('#soundtrack');
 const musicStatus = document.querySelector('#music-status');
@@ -27,23 +27,6 @@ const winter = stage.closest('.winter');
 let touchInput = coarsePointer.matches;
 winter.toggleAttribute('data-touch', touchInput);
 const autoRotate = () => !audio.paused && !reduced.matches;
-
-function updateCountdown() {
-  const now = Date.now();
-  const localYear = new Date(now + 8 * 3600_000).getUTCFullYear();
-  const christmas = year => Date.UTC(year, 11, 24, 16);
-  const thisChristmas = christmas(localYear);
-  if (now >= thisChristmas && now < thisChristmas + 86400_000) {
-    countdown.textContent = '圣诞快乐';
-    return;
-  }
-  const seconds = Math.max(0, Math.floor(((now < thisChristmas ? thisChristmas : christmas(localYear + 1)) - now) / 1000));
-  countdown.textContent = '距圣诞 ' + Math.floor(seconds / 86400) + ' 天 ' +
-    String(Math.floor(seconds / 3600) % 24).padStart(2, '0') + ' 时 ' +
-    String(Math.floor(seconds / 60) % 60).padStart(2, '0') + ' 分';
-}
-updateCountdown();
-setInterval(updateCountdown, 1000);
 
 const soundtrack = winterMusic(audio);
 function updateMusicButton() {
@@ -189,6 +172,11 @@ try {
   backdrop.draw(0);
   const {createScene} = await import('./scene.js');
   scene = createScene(stage, backdrop, {onClick: clickScene, sampleMusic: soundtrack.sample, autoRotate, reduced});
+  if (arrival) {
+    stage.inert=true;
+    const {invite}=await import('./invite.js');
+    invite(arrival,scene);
+  }
   stage.removeAttribute('aria-disabled');
   stage.addEventListener('click', event => {
     // Pointer activation is handled by the 3D hit test. Assistive click activation has no pointer.
@@ -198,6 +186,7 @@ try {
   nextButton.addEventListener('click', () => focusPhoto(selected + 1));
   closeButton.addEventListener('click', closePhoto);
   document.addEventListener('keydown', event => {
+    if (arrival?.isConnected) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === 'Escape') closePhoto();
     if (event.key.toLowerCase() === 'p' && !event.repeat && selected < 0) {
@@ -228,6 +217,7 @@ try {
   });
   renderState();
 } catch (error) {
+  arrival?.remove();
   console.error(error);
   hint.textContent = '此浏览器暂时无法运行 3D 场景';
 }

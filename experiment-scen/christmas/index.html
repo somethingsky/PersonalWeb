@@ -6,19 +6,38 @@
   <meta name="description" content="在蓝色极光和雪山下，散开一棵粒子圣诞树，拾起漂浮的冬夜相片。">
   <title>极光圣诞树 · SIGNAL 网页实验室</title>
   <link rel="stylesheet" href="./winter.css">
+  <link rel="stylesheet" href="./arrival.css">
   <link rel="modulepreload" href="/vendor/three/three.core.min.js">
   <link rel="modulepreload" href="/vendor/three/three.module.min.js">
   <script type="module" src="./winter.js"></script>
 </head>
 <body>
   <main class="winter">
+    <div id="arrival">
+      <section id="invitation" role="dialog" aria-modal="true" aria-labelledby="invite-title">
+        <a href="/#lab">← 网页实验室</a>
+        <div class="letter">
+          <div class="seal" aria-hidden="true">✦</div>
+          <small>AURORA NOËL</small>
+          <h2 id="invite-title">这颗星，为谁点亮？</h2>
+          <input id="guest" maxlength="18" autocomplete="off" placeholder="你的名字或昵称" aria-label="你的名字或昵称" enterkeyhint="go">
+          <input id="pictures" type="file" multiple accept="image/jpeg,image/png,image/webp" hidden>
+          <button id="choose" type="button" disabled>＋ 选用自己的照片（可选）</button>
+          <div id="thumbnails"></div>
+          <p id="local-note" role="status">最多 6 张，仅本页可见，不会上传。<br>未替换的相框保留原有立绘。</p>
+          <button id="light" type="button" disabled>正在准备星光…</button>
+          <button id="anonymous" type="button" disabled>跳过姓名</button>
+        </div>
+      </section>
+      <div id="salutation" role="status" hidden><bdi></bdi><strong>圣诞快乐！</strong></div>
+      <button id="skip-flight" type="button" hidden>跳过动画 ›</button>
+    </div>
     <canvas class="landscape" aria-hidden="true"></canvas>
     <div id="stage" tabindex="0" role="button" aria-label="散开圣诞树" aria-describedby="hint" aria-pressed="false" aria-disabled="true"></div>
     <header class="intro">
       <a class="back" href="/#lab">← 网页实验室</a>
       <h1>Merry<br>Christmas<span>✦</span></h1>
       <p class="wish">愿你在漫长的冬夜里，<span>也有一盏为你亮着的灯。</span></p>
-      <p class="countdown" id="countdown">距圣诞节</p>
     </header>
     <button type="button" id="music" aria-pressed="false" aria-label="播放音乐" title="播放 Sinos de Natal">♫</button>
     <p id="music-cue" role="status" hidden>开启音乐，<span>点亮冬夜烟火</span></p>

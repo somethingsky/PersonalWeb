@@ -344,6 +344,7 @@ export function createDecorations(tree, compact, radiusAt, baseY, treeHeight, gl
 
   let ballOrbit = 0;
   return {
+    ribbon:garland, ripple:ground.ripple,
     drawSpectrum: spectrum.draw,
     nearStroke,
     pick(ray) {

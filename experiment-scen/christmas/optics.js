@@ -8,7 +8,7 @@ const quadVertex = `
   }`;
 
 const auroraFragment = `
-  uniform float time, aspect;
+  uniform float time, aspect, dawn;
   uniform vec4 rhythm;
   varying vec2 screenUV;
 
@@ -44,7 +44,7 @@ const auroraFragment = `
     light *= smoothstep(.39,.51,screenUV.y) * (1.-smoothstep(.77,.98,screenUV.y));
     light *= 1.0 + .34*rhythm.x + .48*rhythm.w;
     float opacity = max(light.r,max(light.g,light.b));
-    gl_FragColor = vec4(light / max(.001,opacity), min(.73,opacity*.74));
+    gl_FragColor = vec4(light / max(.001,opacity), min(.73,opacity*.74)*dawn);
     #include <colorspace_fragment>
   }`;
 
@@ -117,7 +117,7 @@ export function createOptics(renderer, fireworks, meteors, mobile) {
   const emit = new THREE.WebGLRenderTarget(1,1);
   const blur = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
   const glow = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
-  const skyUniforms = {time:{value:0}, aspect:{value:1}, rhythm:{value:new THREE.Vector4()}};
+  const skyUniforms = {dawn:{value:1},time:{value:0}, aspect:{value:1}, rhythm:{value:new THREE.Vector4()}};
   const blurUniforms = {source:{value:emit.texture}, stepSize:{value:new THREE.Vector2()}};
   const glowUniforms = {source:{value:glow.texture}, strength:{value:0.82}};
   const skyPass = pass(auroraFragment,skyUniforms,true);
@@ -133,6 +133,7 @@ export function createOptics(renderer, fireworks, meteors, mobile) {
   renderer.autoClear = false;
 
   return {
+    aurora:skyUniforms.dawn,
     resize(width, height, compact) {
       skyUniforms.aspect.value = width / Math.max(1,height);
       const longest = Math.max(1,width,height);

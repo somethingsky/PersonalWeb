@@ -1,3 +1,4 @@
+import {flight} from './flight.js';
 import * as THREE from '/vendor/three/three.module.min.js';
 import {createPhotos} from './photos.js';
 import {createDecorations} from './decorations.js';
@@ -117,7 +118,10 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     }
   }
 
+  let opening=null;
+  let waiting=Boolean(document.querySelector('#arrival'));
   function draw(stamp) {
+    if (waiting) return;
     const delta=previousTime===undefined?0:Math.min(.1,(stamp-previousTime)/1000);
     previousTime=stamp;
     adjustDensity(delta);
@@ -190,6 +194,10 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     if(backdropTime<0 || stamp-backdropTime>backdropInterval || hadFireworks !== fireworks.group.visible){
       backdrop.draw(time, flash, true, rhythm, fireworks.group.visible ? fireworks.bursts : null);
       backdropTime=stamp;
+    }
+    if (opening) {
+      if (opening(delta,camera,distance,narrow)) opening=null;
+      camera.updateMatrixWorld();
     }
     optics.render(scene, camera, time, rhythm, photos.focus);
     updateHover(stamp, canTouch);
@@ -385,6 +393,12 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   document.addEventListener('visibilitychange',syncVisibility);
   syncVisibility();
   return {
+    begin(pictures,onFinish) {
+      photos.personalize(pictures);
+      opening=flight({tree,decorations,star,fields,snow,garland,photos,glow,optics,reduced,stage,onFinish});
+      waiting=false;
+      syncVisibility();
+    },
     photoCount:photos.count,
     photoName:photos.name,
     zoomPhoto(factor) { if (selected >= 0) photos.setZoom(photos.zoom * factor); },

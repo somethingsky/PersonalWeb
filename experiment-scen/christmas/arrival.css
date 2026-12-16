@@ -1,0 +1,32 @@
+#arrival{position:absolute;inset:0;z-index:10;overflow:auto;overscroll-behavior:contain}
+#arrival ~ :is(.intro,.controls,#music){opacity:0;visibility:hidden}
+#arrival ~ .landscape{opacity:var(--dawn,0)}
+#arrival ~ #stage{pointer-events:none}
+#invitation{min-height:100%;display:grid;place-items:center;padding: max(56px,env(safe-area-inset-top)) 16px max(26px,env(safe-area-inset-bottom));background:
+ radial-gradient(circle at 30% 24%,#ffe8b876 0 1px,transparent 1.5px) 0 0/151px 127px,
+ radial-gradient(circle at 70% 55%,#deffff80 0 1px,transparent 1.4px) 0 0/93px 113px,
+ radial-gradient(ellipse at 12% 67%,#154e7385,transparent 53%),
+ radial-gradient(ellipse at 80% 10%,#18568870,transparent 48%),#030919}
+#invitation a{position:absolute;top:max(16px,env(safe-area-inset-top));left:20px;color:#cde8ff;text-decoration:none;font-size:14px}
+#invitation{grid-template-columns:minmax(0,1fr)}
+.letter{width:min(100%,420px);min-width:0;text-align:center;padding:clamp(20px,4vw,36px);border:1px solid #b8dbfc44;border-radius:28px;background:linear-gradient(165deg,#183653ed,#071328f5 70%);box-shadow:0 32px 98px #010517aa,inset 0 1px #ffedc533}
+.seal{color:#fff1bd;font:46px/1 Georgia;text-shadow:0 0 18px #ffb459,0 0 54px #ffcc87;margin:0 auto 14px}
+.letter small{letter-spacing:.34em;color:#fed79e;font:12px Georgia}
+.letter h2{font:500 clamp(21px,5.8vw,29px)/1.4 Georgia,"Songti SC",SimSun,serif;margin:12px 0 24px}
+#arrival button,#guest{font:inherit;cursor:pointer;color:inherit;background:transparent;border:0;min-height:44px;touch-action:manipulation}
+#arrival button:disabled{opacity:.5;cursor:wait}
+#guest{width:100%;border:1px solid #8eb8de66;border-radius:12px;background:#010b20aa;padding:12px 16px;cursor:text;font-size:16px}
+#guest::placeholder{color:#aac1d5}
+#guest:focus{outline:2px solid #ffdc9d}
+#arrival :is(#choose,#anonymous){font-size:14px;color:#c9e6ff}
+#arrival #light{display:block;width:100%;background:linear-gradient(115deg,#fff1c9,#f1be78);color:#2a1d12;border-radius:14px;font-weight:650;letter-spacing:.1em;min-height:49px}
+#arrival #anonymous{margin-top:4px;margin-bottom:-10px}
+#local-note{font-size:13px;line-height:1.65;color:#bbcede;margin:4px 0 20px}
+#thumbnails{display:flex;justify-content:center;gap:5px}
+#thumbnails canvas{width:15%;height:auto;align-self:center;border:2px solid #f2e7d1;border-radius:3px}
+#arrival #skip-flight{position:absolute;right:16px;bottom:max(18px,env(safe-area-inset-bottom));padding:0 15px;border:1px solid #abd8ff4a;border-radius:24px;background:#061123a6;font-size:14px}
+#salutation{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:5vw;text-align:center;background:radial-gradient(ellipse,#02081bc9,transparent 70%);text-shadow:0 2px 14px #020d27,0 0 36px #ffcc7566;font:500 min(6vw,8vh,72px)/1.4 Georgia,"Songti SC",SimSun,serif;opacity:0}
+#salutation bdi{overflow-wrap:anywhere;max-width:min(90vw,18em);color:#ffebbe}
+#salutation strong{font-size:min(13vw,13vh,132px);letter-spacing:.06em;color:#fff9e8;padding-left:.4em}
+@media(min-width:701px) and (min-height:550px){.intro{width:min(30vw,370px)}.intro .wish{font-size:clamp(16px,1.34vw,21px);line-height:1.75}}
+@media(max-width:700px) and (min-height:570px){.intro .wish{font-size:clamp(12px,3.3vw,15px)}}
