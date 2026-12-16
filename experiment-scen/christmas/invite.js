@@ -23,7 +23,7 @@ async function card(file) {
   } finally { image.close(); }
 }
 
-export function invite(ui,scene) {
+export function invite(ui,scene,soundtrack) {
   const get=id=>ui.querySelector('#'+id);
   const choose=get('choose'), input=get('pictures'), note=get('local-note');
   const start=get('light'), skip=get('anonymous'), guest=get('guest');
@@ -61,6 +61,7 @@ export function invite(ui,scene) {
   function begin(name) {
     if(start.disabled) return;
     start.disabled=skip.disabled=true;
+    soundtrack.prepare();
     get('invitation').hidden=true;
     get('salutation').querySelector('bdi').textContent=(name.trim() || '未知姓名的朋友')+'，';
     guest.value='';

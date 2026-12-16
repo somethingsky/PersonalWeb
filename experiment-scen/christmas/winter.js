@@ -26,7 +26,29 @@ const coarsePointer = matchMedia('(pointer: coarse)');
 const winter = stage.closest('.winter');
 let touchInput = coarsePointer.matches;
 winter.toggleAttribute('data-touch', touchInput);
-const autoRotate = () => !audio.paused && !reduced.matches;
+let pendingOpening=Boolean(arrival);
+let hold=0;
+const autoRotate = () => !audio.paused && !reduced.matches && !pendingOpening;
+function takeControl() {
+  if (!pendingOpening || arrival?.isConnected) return;
+  pendingOpening=false;
+  updateMusicButton();
+}
+function advanceOpening(delta) {
+  if (!pendingOpening || arrival?.isConnected) return;
+  hold+=delta;
+  if (hold<1.5) return;
+  takeControl();
+  if (!reduced.matches && selected<0 && !expanded) setView(true);
+}
+function starCue() {
+  soundtrack.reveal().catch(()=>{
+    audio.pause();
+    musicStatus.textContent='轻点右上角 ♫ 开启音乐';
+    musicStatus.hidden=false;
+    updateMusicButton();
+  });
+}
 
 const soundtrack = winterMusic(audio);
 function updateMusicButton() {
@@ -143,6 +165,7 @@ function renderState() {
 }
 
 function setView(scattered, index=-1) {
+  takeControl();
   expanded = scattered;
   selected = index;
   renderState();
@@ -171,11 +194,13 @@ try {
   backdrop.resize();
   backdrop.draw(0);
   const {createScene} = await import('./scene.js');
-  scene = createScene(stage, backdrop, {onClick: clickScene, sampleMusic: soundtrack.sample, autoRotate, reduced});
+  scene = createScene(stage, backdrop, {onClick: clickScene, sampleMusic: soundtrack.sample, autoRotate, reduced, starCue, advanceOpening});
   if (arrival) {
     stage.inert=true;
     const {invite}=await import('./invite.js');
-    invite(arrival,scene);
+    invite(arrival,scene,soundtrack);
+    for(const event of ['pointerdown','wheel','keydown','click'])
+      winter.addEventListener(event,takeControl,{capture:true,passive:true});
   }
   stage.removeAttribute('aria-disabled');
   stage.addEventListener('click', event => {

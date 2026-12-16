@@ -2,7 +2,7 @@ export const bandCount = 16;
 export const silence = {bass: 0, mids: 0, treble: 0, pulse: 0, playing: false, bands: new Float32Array(bandCount)};
 
 export function winterMusic(media) {
-  let context, analyser, spectrum, overviewBands, rainbowBands;
+  let context, gain, analyser, spectrum, overviewBands, rainbowBands;
   let bassAverage = 0;
   let advancing = false;
   const levels = {...silence, bands: new Float32Array(bandCount)};
@@ -33,7 +33,8 @@ export function winterMusic(media) {
     rainbowBands = Array.from({length: bandCount}, (_, index) => binRange(edge(index), edge(index + 1)));
     spectrum = new Uint8Array(analyser.frequencyBinCount);
     context.createMediaElementSource(media).connect(analyser);
-    analyser.connect(context.destination);
+    gain=context.createGain();
+    analyser.connect(gain).connect(context.destination);
   }
 
   function energy([start, end]) {
@@ -47,6 +48,21 @@ export function winterMusic(media) {
   }
 
   return {
+    // Prime the media in the original gesture. Keep the output silent until
+    // the star blooms, then seek to the beginning before opening the gain.
+    prepare() {
+      try { connect(); } catch { return; }
+      if (!gain) { media.preload='auto'; return; }
+      gain.gain.value=0;
+      this.play().catch(()=>{});
+    },
+    async reveal() {
+      if (gain) {
+        if (media.readyState && media.currentTime>0) media.currentTime=0;
+        gain.gain.setTargetAtTime(1,context.currentTime,.035);
+      }
+      if (media.paused || (context && context.state!=='running')) await this.play();
+    },
     async play() {
       connect();
       if (media.error) media.load();

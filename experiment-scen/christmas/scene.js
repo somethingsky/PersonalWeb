@@ -27,7 +27,7 @@ function glowTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
-export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, reduced}) {
+export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, reduced, starCue, advanceOpening}) {
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'default'});
   renderer.setClearColor(0x000000,0);
   const compact=matchMedia('(pointer: coarse)').matches || innerWidth<700;
@@ -125,6 +125,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     const delta=previousTime===undefined?0:Math.min(.1,(stamp-previousTime)/1000);
     previousTime=stamp;
     adjustDensity(delta);
+    if (!opening) advanceOpening?.(delta);
     const turning = autoRotate();
     if (reduced.matches) {
       yaw = yawGoal;
@@ -395,7 +396,7 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   return {
     begin(pictures,onFinish) {
       photos.personalize(pictures);
-      opening=flight({tree,decorations,star,fields,snow,garland,photos,glow,optics,reduced,stage,onFinish});
+      opening=flight({tree,decorations,star,fields,snow,garland,photos,glow,optics,reduced,stage,onFinish,starCue});
       waiting=false;
       syncVisibility();
     },
