@@ -1,3 +1,4 @@
+import {dedication,ink} from './dedication.js';
 import {stardust} from './stardust.js';
 import * as THREE from '/vendor/three/three.module.min.js';
 import {BLOOM_LAYER} from './optics.js';
@@ -33,7 +34,8 @@ export function flight({tree, decorations, star, fields, snow, garland, photos, 
     color:0xffe8b4,size:.055,map:glow,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending
   }));
   trail.frustumCulled=false;
-  const dust=stardust(tree);
+  const strokes=ink();
+  const dust=stardust(tree,strokes);
   tree.add(spark,trail);
   const point=new THREE.Vector3(), look=new THREE.Vector3();
   const smooth=THREE.MathUtils.smootherstep;
@@ -43,26 +45,25 @@ export function flight({tree, decorations, star, fields, snow, garland, photos, 
   skip.hidden=false;
   skip.focus({preventScroll:true});
   greeting.hidden=false;
-  return (delta,camera,distance,narrow)=>{
+  const drawMessage=dedication(greeting,strokes);
+  const frame=(delta,camera,distance,narrow)=>{
     age+=delta;
     const still=reduced.matches;
-    // Hold the dedication long enough to read before the lights come up.
-    const travel=Math.max(0,age-1.85);
-    const t=finished?12:still?(age<2.6?7.6:12):travel-Math.min(.85,Math.max(0,travel-7.8));
+    const t=finished?18:still?(age<4?13:18):Math.max(0,age-6.22);
+    frame.ceremony=still?0:t;
     if (!sounded && t>=5.65) {
       sounded=true;
       starCue();
     }
     const climb=smooth(t,.8,5.65);
     const pull=smooth(t,5.54,7.18);
-    dust.draw(age,still?12:t,climb);
-    const awaken=smooth(t,8.98,11.2);
+    dust.draw(age,still?12:t,climb,camera.aspect);
+    const awaken=smooth(t,15.05,17.44);
     const light=smooth(t,5.27,5.98);
-    const text=still?Number(t<10):smooth(t,6.65,7.4)*(1-smooth(t,8.65,9.12));
-    greeting.style.opacity=text;
-    greeting.style.transform=still?'none':'translateY('+((1-text)*12)+'px)';
-    stage.parentElement.style.setProperty('--dawn',awaken);
-    optics.aurora.value=awaken;
+    drawMessage(t,still,age);
+    const sky=smooth(t,5.6,8.3)*.52+awaken*.48;
+    stage.parentElement.style.setProperty('--dawn',sky);
+    optics.aurora.value=sky;
     const index=climb*440, lo=Math.floor(index);
     const length=THREE.MathUtils.lerp(lengths[lo],lengths[Math.min(440,lo+1)],index-lo);
     for (const tube of tubes) {
@@ -94,15 +95,26 @@ export function flight({tree, decorations, star, fields, snow, garland, photos, 
     look.z*=follow*.38;
     look.lerp(point.set(0,narrow?4.86:4.22,0),pull);
     camera.position.set(look.x+range*Math.sin(arc),look.y+(1-pull)*.92+pull*(5.65-look.y),look.z+range*Math.cos(arc));
-    const lift=smooth(age,.65,2.7);
+    const lift=smooth(age,5.76,7.04);
     look.x*=lift;
     look.z*=lift;
     look.y=THREE.MathUtils.lerp(1.35,look.y,lift);
     camera.position.lerp(point.set(0,3.45,narrow?11:7.8),1-lift);
+    const space=pull*(1-smooth(t,15,17.9));
+    const tall=camera.aspect<1.12;
+    const shift=tall?0:distance*.324/camera.projectionMatrix.elements[0];
+    const retreat=tall?Math.max(distance,9.32*camera.projectionMatrix.elements[5]):distance*1.015;
+    camera.position.x+=shift*space;
+    look.x+=shift*space;
+    camera.position.z+=(retreat-distance)*space;
+    const raise=tall?(narrow?3.24:2.6):.19;
+    look.y-=raise*space;
+    camera.position.y-=raise*space;
     camera.lookAt(look);
     for (const [field,alpha] of fades) {
-      const factor=snow.includes(field)?smooth(t,9.95,11.95):field===garland?light:smooth(t,5.82,7.28);
+      const factor=snow.includes(field)?smooth(t,15.85,17.98):field===garland?light:smooth(t,5.82,7.28);
       field.material.uniforms.opacity.value=alpha*factor;
+      field.material.uniforms.relight.value=Math.max(0,Math.min(1,(t-5.7)/1.6))*(1-smooth(t,7.3,7.88));
     }
     for(const [mat,base] of materials){
       const soft=base.transparent || awaken<1;
@@ -111,8 +123,8 @@ export function flight({tree, decorations, star, fields, snow, garland, photos, 
       else mat.opacity*=awaken;
     }
     for(const mesh of extras) mesh.visible=awaken>0 && mesh!==decorations.ripple;
-    photos.reveal(smooth(t,9.45,11.56));
-    if(t<12) return false;
+    photos.reveal(smooth(t,15.5,17.6));
+    if(t<18) return false;
     dust.dispose();
     tree.remove(spark,trail);
     geometry.dispose();
@@ -124,4 +136,5 @@ export function flight({tree, decorations, star, fields, snow, garland, photos, 
     stage.focus({preventScroll:true});
     return true;
   };
+  return frame;
 }

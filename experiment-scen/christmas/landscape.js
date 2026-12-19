@@ -178,12 +178,30 @@ export function landscape(canvas) {
     seed = 15219;
     paintSky();
     ridges.forEach(paintRidge);
+    // Stagger the distant treelines, leaving a lower saddle behind the gifts.
+    for(let layer=0;layer<2;layer++){
+      terrain.fillStyle=layer?'#061127ed':'#102744ca';
+      for(let x=0;x<width;x+=2+random()*5){
+        const edge=Math.abs(x/width-.5)*2;
+        const y=height*(.826+.027*layer-.058*edge+.008*Math.cos(x*.026));
+        const size=height*(.019+.094*random())*(.24+edge*.8);
+        terrain.beginPath();
+        for(let b=0;b<5;b++){
+          const top=y-size+b*size*.15, radius=size*(.041+.027*b);
+          terrain.moveTo(x,top);
+          terrain.lineTo(x-radius,top+size*.4);
+          terrain.lineTo(x+radius,top+size*.4);
+          terrain.closePath();
+        }
+        terrain.fill();
+      }
+    }
   }
 
   function paintMist(time, rhythm) {
     for (let index = 0; index < 8; index++) {
       const x = width * (.01 + index * .145 + Math.sin(time * (.058+.009*index) + index) * .128);
-      const depth = height * (.664 + index % 2 * .090 + Math.sin(index+time*.17)*.014 - rhythm.mids * .014);
+      const depth = height * (.671 + index % 2 * .108 + Math.sin(index+time*.17)*.014 - rhythm.mids * .014);
       const reach = Math.max(width * .24, height * .24);
       context.save();
       context.translate(x, depth);
@@ -310,6 +328,16 @@ export function landscape(canvas) {
       context.fillRect(0, 0, width, height * .56);
     }
     paintMist(time, rhythm);
+    for(let i=0;i<2;i++){
+      const age=(time+i*10.4)%19;
+      if(age>1.25) continue;
+      const x=width*(.7-i*.36)-age*height*.29, y=height*(.07+age*.13);
+      const beam=context.createLinearGradient(x,y,x+height*.14,y-height*.063);
+      beam.addColorStop(0,'rgba(214,243,255,'+Math.sin(age*2.51)*.85+')');
+      beam.addColorStop(1,'#aae1ff00');
+      context.strokeStyle=beam;context.lineWidth=1.25;
+      context.beginPath();context.moveTo(x,y);context.lineTo(x+height*.14,y-height*.063);context.stroke();
+    }
     paintIce(time, rhythm);
     if (bursts) paintFirelight(bursts,time);
     if (flash > .001) {

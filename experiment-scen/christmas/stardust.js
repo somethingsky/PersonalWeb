@@ -1,19 +1,28 @@
 import * as THREE from '/vendor/three/three.module.min.js';
 
-// Three interlaced orbits flatten into a rotating disk. Some grains wind up
+// The handwritten strokes unwind into two streams and settle into a disk. Some grains wind up
 // the ribbon, while a separate shell stays dormant until the musical cue.
-export function stardust(tree) {
+export function stardust(tree,strokes) {
   const compact=matchMedia('(pointer: coarse)').matches || innerWidth<700;
   const count=compact?11500:24000;
   const seeds=new Float32Array(count*3);
   for(let i=0;i<seeds.length;i++) seeds[i]=Math.random();
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.BufferAttribute(seeds,3));
-  const uniforms={clock:{value:0},phase:{value:0},height:{value:0},
+  const origins=new Float32Array(count*2);
+  for(let i=0;i<count;i++){
+    const [x,y]=strokes[Math.floor(seeds[i*3]*strokes.length)];
+    origins[2*i]=x-217;
+    origins[2*i+1]=50-y;
+  }
+  geometry.setAttribute('inkPoint',new THREE.BufferAttribute(origins,2));
+  const uniforms={inkScale:{value:new THREE.Vector2()},clock:{value:0},phase:{value:0},height:{value:0},
     dpi:{value:Math.min(devicePixelRatio||1,2.4)}};
   const material=new THREE.ShaderMaterial({
     uniforms,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
     vertexShader:`
+      attribute vec2 inkPoint;
+      uniform vec2 inkScale;
       uniform float clock, phase, height, dpi;
       varying vec3 color;
       varying float alpha, gem;
@@ -25,20 +34,15 @@ export function stardust(tree) {
         gem=step(.988,j);
         float twinkle=.68+.32*sin(clock*(2.+3.*v)+w*93.);
         color=mix(vec3(.38,.78,1.),vec3(1.,.76,.34),step(.44,v));
-        float open=smoothstep(.18,1.,clock);
-        float disk=smoothstep(.94,2.28,clock);
-        float ring=floor(v*3.);
-        float r=1.4+.15*ring+.08*(j-.5);
-        vec3 p=vec3(cos(a)*r,sin(a)*r,0.);
-        float tilt=ring*1.047+clock*.6;
-        p=vec3(p.x*cos(tilt),p.y,p.x*sin(tilt));
-        p.y+=1.44;
-        p=mix(vec3(0.,1.44,0.),p,open);
+        float release=clock-4.45-u*.33;
+        float disk=smoothstep(0.,1.78,release);
+        float side=step(.405,v)*2.-1.;
+        float sweep=sin(disk*3.14159);
+        color=mix(vec3(.43,.83,1.),vec3(1.,.79,.41),step(.405,v));
         float radius=.26+3.94*pow(w,.68);
         float orbit=a+3.5*radius-clock*(.52+radius*.05);
-        vec3 floorPos=vec3(radius*cos(orbit),.09+.11*j,radius*sin(orbit));
-        p=mix(p,floorPos,disk);
-        alpha=smoothstep(0.,.52,clock)*mix(.24,.48,twinkle)*(1.-smoothstep(7.,10.4,phase));
+        vec3 p=vec3(radius*cos(orbit),.09+.11*j,radius*sin(orbit));
+        alpha=smoothstep(-.12,.28,release)*mix(.24,.48,twinkle)*(1.-smoothstep(7.,10.4,phase));
         if(v<.48){
           float h=min(height,v/.48);
           float angle=6.5*tau*h+.12*(j-.5);
@@ -58,6 +62,12 @@ export function stardust(tree) {
         }
         vec4 view=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*view;
+        if(disk<1. && v<=.81){
+          vec2 start=inkPoint*inkScale;
+          vec2 bend=vec2(side*(.62+.07*sin(w*6.+disk*7.)),.22*cos(u*tau+disk*4.)+.09*(j-.5));
+          vec2 end=gl_Position.xy/gl_Position.w;
+          gl_Position.xy=(mix(start,end,disk)+sweep*bend)*gl_Position.w;
+        }
         gl_PointSize=clamp((1.65+j*1.45+gem*7.)*dpi*10./max(1.,-view.z),1.,24.);
       }`,
     fragmentShader:`
@@ -74,11 +84,13 @@ export function stardust(tree) {
   stars.frustumCulled=false;
   tree.add(stars);
   return {
-    draw(age,t,climb){
+    draw(age,t,climb,aspect){
+      const scale=Math.min(aspect*.86/434,.29/96);
+      uniforms.inkScale.value.set(2*scale/aspect,2*scale);
       uniforms.clock.value=age;
       uniforms.phase.value=t;
       uniforms.height.value=climb;
-      stars.visible=t<10.4;
+      stars.visible=age>4.32 && t<10.4;
     },
     dispose(){
       tree.remove(stars);

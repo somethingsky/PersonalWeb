@@ -41,6 +41,7 @@ const auroraFragment = `
     vec3 light = curtain(screenUV, -.83,.25,vec3(.11,.09,.52))
                + curtain(screenUV, .16,.32,vec3(.024,.24,.62))
                + curtain(screenUV, 1.06,.22,vec3(.025,.46,.49));
+    light += curtain(screenUV,.55,.34,vec3(.29,.085,.43))*(.16+.14*sin(time*.31));
     light *= smoothstep(.39,.51,screenUV.y) * (1.-smoothstep(.77,.98,screenUV.y));
     light *= 1.0 + .34*rhythm.x + .48*rhythm.w;
     float opacity = max(light.r,max(light.g,light.b));

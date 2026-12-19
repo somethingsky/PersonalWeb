@@ -73,12 +73,17 @@ function field({count, point, opacity = 1, reveal = 0, fall = 0, soft = 0, motio
         }
         glow *= 1. + flash * t * (.3 + seed * 1.1);
         glow *= 1. + relight * (1.-t) * (.18+.6*garland);
+        if (fall>0.) glow+=opacity*.65*(1.-smoothstep(.0,.1,abs(p.y)));
+        if (fall==0.) glow+=opacity*relight*exp(-8.*abs(p.y-8.5+relight*8.));
         sparkle = step(.96,seed) * twinkle;
         hue = mix(tint, vec3(1., .74, .35), .21 * flash * t);
         if (garland > .5) {
           float trail = fract(time * .54 - position.y * .31);
           float comet = smoothstep(0., .038, trail) * exp(-11. * trail);
-          glow *= .77 + comet * (2.7 + musicPulse * 2.3);
+          float glint=pow(max(0.,cos(time*3.1-position.y*5.2)),32.)*step(.76,seed);
+          gl_PointSize*=1.+1.62*glint;
+          sparkle+=glint*1.55;
+          glow *= .84 + comet * (3.3 + musicPulse * 2.3)+glint*1.3;
           sparkle += comet * .8;
           hue = mix(hue, vec3(1., .72, .27), min(1., comet * 1.8));
           gl_PointSize *= 1. + comet * .59;
@@ -112,23 +117,24 @@ export function createParticleLayers(compact, radiusAt, baseY, treeHeight) {
   const foliage = colors('#185966','#207478','#369e93','#6dbba1','#76d9ed','#a5e5ff');
   const bulbs = colors('#ff4b67','#ffce6b','#59d6ff','#e9f8ff','#bc8eff','#9cffc9');
   const starlight = colors('#b7e6ff','#ecf7ff','#4c97ff','#7ae8fa','#ffe0a0','#ffba6f');
-  const needleCount = compact ? 9200 : 17800;
+  const frost=colors('#c4eeff','#ebfaff','#99d7ff','#ffe9b4');
+  const needleCount = compact ? 14700 : 21300;
   function treePoint(index, random, light) {
-    const tier = index % 23;
-    const height = light ? random() * .97 : (tier + random() * .70) / 23;
-    const branch = Math.floor(index / 23) % 15;
+    const tier = index % 11;
+    const height = light ? random() * .97 : (tier + .26 + random() * .61) / 11;
+    const branch = Math.floor(index / 11) % 15;
     const tip = Math.pow(random(), .42);
     const angle = light ? random() * tau : branch * tau / 15 + tier * goldenAngle
-      + (random()-.5)*(.055+.68*tip) + (tip-.3)*.12*Math.sin(branch*goldenAngle);
+      + (random()-.5)*(.045+.40*tip) + (tip-.3)*.12*Math.sin(branch*goldenAngle);
     const bough = .92 + .13*Math.sin(branch*goldenAngle + tier*.73);
     const radius = radiusAt(height) * (light ? 1.07 : (.13 + .87 * tip) * bough);
-    const y = baseY + treeHeight * height - (light ? 0 : .53 * tip*tip * (1 - height));
+    const y = baseY + treeHeight * height - (light ? 0 : .55 * tip*tip * (1 - height) - .095*Math.sin(tip*3.14));
     const orbit = random() * tau;
     const extent = 2 + Math.sqrt(random()) * (compact ? 5.5 : 9);
     return {
       home:[Math.cos(angle)*radius,y,Math.sin(angle)*radius],
       away:[Math.cos(orbit)*extent,y*.75+.5+(random()-.46)*5,Math.sin(orbit)*extent*.88],
-      tint:(light ? bulbs : foliage)[index % 6],
+      tint:!light && tip>.88 && index%3===0 ? frost[index%4] : (light ? bulbs : foliage)[index % 6],
       size:light ? 3.8+random()*6 : 1.3+random()*2.85,
     };
   }
@@ -163,7 +169,7 @@ export function createParticleLayers(compact, radiusAt, baseY, treeHeight) {
     {count:compact?120:250, depth:-12, range:11, size:1.8, fall:.25, opacity:.42},
     {count:compact?92:190, depth:-2, range:10, size:2.8, fall:.55, opacity:.62},
     {count:compact?37:80, depth:7, range:6, size:5.0, fall:1.12, opacity:.60},
-    {count:compact?18:42, depth:9, range:4, size:10, fall:.94, opacity:.21, soft:1},
+    {count:compact?38:58, depth:10, range:4, size:13, fall:.94, opacity:.21, soft:1},
   ].map(layer => field({soft:.27,...layer,point(index,random) {
     const position = [(random()-.5)*36,random()*15,layer.depth+random()*layer.range];
     return {home:position,away:position,tint:starlight[index % 2],size:layer.size*(.55+random()*.9)};

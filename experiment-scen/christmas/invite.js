@@ -63,7 +63,7 @@ export function invite(ui,scene,soundtrack) {
     start.disabled=skip.disabled=true;
     soundtrack.prepare();
     get('invitation').hidden=true;
-    get('salutation').querySelector('bdi').textContent=(name.trim() || '未知姓名的朋友')+'，';
+    get('salutation').querySelector('bdi').textContent=(name.trim() || '远方的朋友')+'，';
     guest.value='';
     for(const control of controls) control.inert=true;
     const cards=[...preview.children];

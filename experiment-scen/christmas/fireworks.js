@@ -26,7 +26,7 @@ const vertexShader = `
     bool willow = style == 1.;
     bool ring = style == 2.;
     float seed = abs(variation.x);
-    bool second = !comet && !ring && variation.z > .79;
+    bool second = style<2.5 && !comet && !ring && variation.z > .79;
     float burn = (willow ? 1.85 : 1.28) + .58 * variation.y + .18*seed;
     if (second) burn = 1.12 + .40*seed;
     float t = age - rise - .045 * seed;
@@ -58,8 +58,22 @@ const vertexShader = `
       } else if (willow) {
         direction.y = direction.y * .72 + .32;
       }
+      if (style>2.5) {
+        float a=variation.y*6.283185;
+        if(style<3.5){
+          float x=sin(a);
+          direction=vec3(x*x*x,(13.*cos(a)-5.*cos(2.*a)-2.*cos(3.*a)-cos(4.*a))/16.,0.);
+        }else{
+          float k=variation.y*10.;
+          float edge=floor(k);
+          float b=1.5708+edge*.6283185;
+          float r=mod(edge,2.)<.5?1.:.46;
+          direction=vec3(mix(vec2(cos(b),sin(b))*r,vec2(cos(b+.6283185),sin(b+.6283185))*(1.46-r),fract(k)),0.);
+        }
+      }
       direction.xy = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * direction.xy;
       float speed = (ring ? 1.78 : 1.48 + .49 * seed) * (inner ? .54 : second ? .86 : 1.);
+      if(style>2.5) speed=1.83+.06*seed;
       float drag = willow ? 1.52 : 1.30;
       float fall = (willow ? .35 : ring ? .13 : .22) + .07*seed;
       float lengthOfTail = min(t, (willow ? .68 : .34) * (.73 + .45 * seed));
@@ -138,6 +152,8 @@ function makeRibbons(count, steps) {
 
 // Color on the outside, contrasting pistil inside, sRGB for reflected light.
 const shells = [
+  {style: 3, primary: 0xff86a6, secondary: 0xffdeb2, reflection:'255,154,178'},
+  {style: 4, primary: 0xffdc89, secondary: 0xfffbcd, reflection:'255,229,171'},
   {style: 0, primary: 0xff7797, secondary: 0xffce78, reflection: '255,164,155'},
   {style: 1, primary: 0xffb753, secondary: 0xffe6a3, reflection: '255,199,120'},
   {style: 2, primary: 0x54e2ef, secondary: 0xff93cd, reflection: '129,221,237'},
@@ -171,12 +187,13 @@ export function createFireworks(compact, horizon) {
   group.visible = false;
   let count = 0, sinceLaunch = 0, interval = 0;
 
-  function launch(burst, rhythm) {
+  function launch(burst, rhythm, ceremony=0) {
     const u = burst.uniforms;
-    const design = shells[count % shells.length];
+    const design = shells[ceremony ? (ceremony===1 ? 3 : 0) : count % shells.length];
     const right = count % 2 === 0;
     const inset = (viewport.value.x < .8 ? .19 : right ? .21 : .25) + Math.random() * .07;
     burst.center.set(right ? 1 - inset : inset, (right ? .75 : .635) + Math.random() * .07);
+    if (ceremony) burst.center.set(ceremony===1?.17:.78,ceremony===1?.74:.81);
     u.launchX.value = burst.center.x + (right ? -.052 : .052);
     u.style.value = design.style;
     u.roll.value = (Math.random() - .5) * (design.style === 2 ? 1.10 : .42);
@@ -187,20 +204,22 @@ export function createFireworks(compact, horizon) {
     u.radius.value = .117 + Math.random() * .031 + .026 * rhythm.bass;
     burst.reflection = design.reflection;
     burst.mesh.visible = true;
-    count++;
+    if (!ceremony) count++;
     sinceLaunch = 0;
     interval = 1.39 + Math.random() * .56;
   }
 
+  let salvo=0;
   return {
     group, bursts,
     resize(width, height) {
       viewport.value.set(width / height, 1 / height);
       skyline.needsUpdate = true;
     },
-    update(delta, fullyOpen, rhythm, viewingPhoto) {
+    update(delta, fullyOpen, rhythm, viewingPhoto, ceremony=0) {
       const active = fullyOpen && rhythm.playing;
-      if (!active) {
+      const show=ceremony>6.24 && ceremony<11.55;
+      if (!active && !show) {
         if (group.visible) {
           for (const burst of bursts) {
             burst.mesh.visible = false;
@@ -228,6 +247,11 @@ export function createFireworks(compact, horizon) {
       }
       // Leave a breathing space between accents. Quiet passages still get an answer.
       const accent = rhythm.pulse > .14 || sinceLaunch >= interval + .60;
+      if(show){
+        if(available && (salvo===0 || (salvo===1 && ceremony>7.34))) launch(available,rhythm,++salvo);
+        group.visible=true;
+        return;
+      }
       if (available && (!group.visible || (sinceLaunch >= interval && accent))) launch(available, rhythm);
       group.visible = true;
     },

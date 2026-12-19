@@ -1,3 +1,4 @@
+import {skyWriting} from './dedication.js';
 import {flight} from './flight.js';
 import * as THREE from '/vendor/three/three.module.min.js';
 import {createPhotos} from './photos.js';
@@ -44,6 +45,33 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   const glow=glowTexture();
   const star=createStar(glow);
   const decorations=createDecorations(tree, compact, radiusAt, baseY, treeHeight, glow, garland);
+  // Reuse the live light positions in a compressed, rippling ice reflection.
+  const ice=new THREE.Points(lights.geometry,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    uniforms:{clock:{value:0},opacity:{value:0}},
+    vertexShader:`
+      uniform float clock;
+      attribute vec3 tint;
+      varying vec3 shade;
+      void main(){
+        vec3 p=position;
+        p.x+=.052*sin(p.y*43.+clock*1.8);
+        p.y=-.18*p.y;
+        vec4 eye=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*eye;
+        gl_PointSize=clamp(280./max(1.,-eye.z),4.,36.);
+        shade=tint*(.75+.25*sin(clock*1.7+position.y*17.));
+      }`,
+    fragmentShader:`
+      uniform float opacity;
+      varying vec3 shade;
+      void main(){
+        vec2 q=(gl_PointCoord-.5)*vec2(2.,6.);
+        gl_FragColor=vec4(shade,opacity*exp(-dot(q,q)*2.));
+      }`
+  }));
+  ice.frustumCulled=false;
+  scene.add(ice);
   const photos=createPhotos(scene, Math.min(8, renderer.capabilities.getMaxAnisotropy()), compact);
   tree.add(...scatterFields,star.model);
   scene.add(tree,...snow,new THREE.HemisphereLight(0xd5edff,0x8e739c,2));
@@ -119,6 +147,10 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   }
 
   let opening=null;
+  let dedicationName='', firstShow=0;
+  function writeSky(label) {
+    if(!document.querySelector('.sky-writing')) skyWriting(label);
+  }
   let waiting=Boolean(document.querySelector('#arrival'));
   function draw(stamp) {
     if (waiting) return;
@@ -188,7 +220,11 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
     decorations.draw(time, flow, flash, relight, settled, delta, canTouch, camera, photos.sightlines, star.model.position, reduced.matches ? 4 : relightAge);
     decorations.drawSpectrum(time, delta, rhythm, fullyOpen);
     const hadFireworks = fireworks.group.visible;
-    fireworks.update(delta, fullyOpen, rhythm, selected >= 0);
+    fireworks.update(delta, fullyOpen, rhythm, selected >= 0, opening?.ceremony);
+    if(firstShow>0 && fullyOpen && rhythm.playing && selected<0){
+      firstShow-=delta;
+      if(firstShow<=0) writeSky('圣诞快乐');
+    }
     const skyDim = THREE.MathUtils.damp(dust.material.uniforms.skyDim.value, fireworks.group.visible ? .55 : 0, 3.8, delta);
     dust.material.uniforms.skyDim.value = haze.material.uniforms.skyDim.value = skyDim;
     const backdropInterval = compact ? (density < .80 ? 50 : 40) : 33;
@@ -200,6 +236,9 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
       if (opening(delta,camera,distance,narrow)) opening=null;
       camera.updateMatrixWorld();
     }
+    ice.rotation.y=yaw;
+    ice.material.uniforms.clock.value=time;
+    ice.material.uniforms.opacity.value=.26*settled*(opening?THREE.MathUtils.smoothstep(opening.ceremony,15,17.6):1);
     optics.render(scene, camera, time, rhythm, photos.focus);
     updateHover(stamp, canTouch);
     frameRequest=requestAnimationFrame(draw);
@@ -293,7 +332,10 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   });
   const gestures = bindGestures(stage, {
     hold() {
-      if (selected < 0 && !reduced.matches) meteors.start();
+      if (selected < 0 && !reduced.matches) {
+        meteors.start();
+        if(dedicationName) writeSky(dedicationName);
+      }
     },
     begin(contact) {
       spin = 0;
@@ -395,6 +437,8 @@ export function createScene(stage, backdrop, {onClick, sampleMusic, autoRotate, 
   syncVisibility();
   return {
     begin(pictures,onFinish) {
+      dedicationName=document.querySelector('#salutation bdi').textContent.replace(/，$/,'');
+      firstShow=3.1;
       photos.personalize(pictures);
       opening=flight({tree,decorations,star,fields,snow,garland,photos,glow,optics,reduced,stage,onFinish,starCue});
       waiting=false;
